@@ -5,6 +5,7 @@
 #   tempo           – trace backend (Jaeger-compatible)
 #   prometheus      – metrics backend
 #   grafana         – dashboard UI  →  http://localhost:3000
+#   qdrant          – vector store cho memory / Knowledge Base
 #
 # Usage:
 #   docker compose up -d
@@ -71,7 +72,17 @@ services:
       - tempo
     restart: unless-stopped
 
+  # ── Qdrant (vector store) ─────────────────────────────────────────────────
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    ports:
+      - "127.0.0.1:6333:6333"   # chỉ localhost: Qdrant không có auth, không được public
+    volumes:
+      - qdrant-data:/qdrant/storage
+    restart: unless-stopped
+
 volumes:
   tempo-data:
   prometheus-data:
   grafana-data:
+  qdrant-data:

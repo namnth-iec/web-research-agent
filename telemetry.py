@@ -11,7 +11,6 @@ Exporters:
                 (compatible with Jaeger, Grafana Tempo, etc.)
 """
 
-import os
 import logging
 from opentelemetry import trace, metrics
 from opentelemetry.sdk.trace import TracerProvider
@@ -24,8 +23,8 @@ from opentelemetry.sdk.metrics.export import (
 from opentelemetry.sdk.resources import Resource
 
 # ── Resource ──────────────────────────────────────────────────────────────────
-SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "ai-agent")
-OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+# Đọc qua config để .env luôn được load trước (server.py import telemetry trước agent).
+from config import OTEL_EXPORTER_OTLP_ENDPOINT as OTLP_ENDPOINT, OTEL_SERVICE_NAME as SERVICE_NAME
 
 resource = Resource.create({"service.name": SERVICE_NAME, "service.version": "1.0.0"})
 

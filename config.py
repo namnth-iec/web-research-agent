@@ -5,7 +5,10 @@ load_dotenv()
 
 # LLM
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-LLM_MODEL = "claude-sonnet-4-6"
+LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
+# Model dự phòng khi model chính lỗi kết nối/429/5xx; để trống = không fallback
+LLM_FALLBACK_MODEL = os.getenv("LLM_FALLBACK_MODEL", "")
+LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
 
 # Embeddings
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")

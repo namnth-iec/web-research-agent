@@ -155,11 +155,14 @@ rate_limiter = RateLimiter(max_calls=20, window_seconds=60)
 AUDIT_LOG: list[dict] = []
 
 
-def audit_log(user: dict, tool_name: str, arguments: dict, result: Any = None, error: str = None):
+def audit_log(user: dict, tool_name: str, arguments: dict, result: Any = None, error: str = None,
+              agent: str = "", run_id: str = ""):
     entry = {
         "timestamp": datetime.now().isoformat(),
         "user_id": user["user_id"],
         "role": user["role"],
+        "agent": agent,
+        "run_id": run_id,
         "tool": tool_name,
         "arguments": arguments,
         "result": str(result)[:200] if result else None,
@@ -210,7 +213,7 @@ class ToolRegistry:
             for t in self._tools.values()
         ]
 
-    def call(self, tool_name: str, arguments: dict, api_key: str) -> dict:
+    def call(self, tool_name: str, arguments: dict, api_key: str, agent: str = "", run_id: str = "") -> dict:
         print(f"\n{'='*60}")
         print(f"  TOOL CALL: {tool_name}")
         print(f"  Arguments: {json.dumps(arguments, ensure_ascii=False)}")
@@ -222,6 +225,8 @@ class ToolRegistry:
         with tracer.start_as_current_span("tool.pipeline") as span:
             span.set_attribute("tool.name", tool_name)
             span.set_attribute("tool.api_key_prefix", api_key[:8])
+            span.set_attribute("agent.name", agent)
+            span.set_attribute("agent.run_id", run_id)
 
             try:
                 # Step 1: Validate Schema
@@ -247,13 +252,13 @@ class ToolRegistry:
                 # Step 5 + 6: Execute & Audit
                 with tracer.start_as_current_span("step.execute"):
                     result = execute_tool(tool, validated_args)
-                    audit_log(user, tool_name, arguments, result=result)
+                    audit_log(user, tool_name, arguments, result=result, agent=agent, run_id=run_id)
 
                 elapsed_ms = (time.perf_counter() - t0) * 1000
                 span.set_attribute("tool.status", "success")
                 span.set_attribute("tool.latency_ms", round(elapsed_ms))
 
-                attrs = {"tool": tool_name, "status": "success"}
+                attrs = {"tool": tool_name, "status": "success", "agent": agent}
                 tool_call_counter.add(1, attrs)
                 tool_latency_ms.record(elapsed_ms, attrs)
 
@@ -269,13 +274,13 @@ class ToolRegistry:
                 span.record_exception(e)
                 span.set_status(trace.StatusCode.ERROR, error_msg)
 
-                attrs = {"tool": tool_name, "status": "error"}
+                attrs = {"tool": tool_name, "status": "error", "agent": agent}
                 tool_call_counter.add(1, attrs)
-                tool_error_counter.add(1, {"tool": tool_name})
+                tool_error_counter.add(1, {"tool": tool_name, "agent": agent})
                 tool_latency_ms.record(elapsed_ms, attrs)
 
                 if user:
-                    audit_log(user, tool_name, arguments, error=error_msg)
+                    audit_log(user, tool_name, arguments, error=error_msg, agent=agent, run_id=run_id)
                 print(f"  [ERROR] {error_msg}")
                 print(f"{'='*60}\n")
                 return {"error": error_msg}

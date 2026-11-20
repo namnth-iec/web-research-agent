@@ -1,0 +1,109 @@
+"""
+LLM Gateway — mọi lần gọi Claude của mọi agent đi qua đây.
+
+Gom về một chỗ: chọn model + fallback, span `llm.call`, metric token/cost/latency theo agent.
+`invoke` là hàm gọi API thật; test gán lại để giả lập model mà không tốn tiền (mẫu LlmGateway của Đôla).
+"""
+
+import time
+
+import anthropic
+from opentelemetry import trace
+
+from config import LLM_EFFORT, LLM_FALLBACK_MODEL, LLM_MODEL
+from telemetry import (
+    llm_call_counter,
+    llm_cost_usd,
+    llm_input_tokens,
+    llm_latency_ms,
+    llm_output_tokens,
+    tracer,
+)
+
+# USD / 1M token (input, output) — bảng giá Anthropic, cập nhật 2026-11.
+PRICING = {
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-4-6": (3.00, 15.00),
+}
+# Model chưa có trong bảng: tính theo giá Opus để dashboard không báo thiếu chi phí.
+_DEFAULT_PRICE = PRICING["claude-opus-5-5"]
+
+# Model có server-side fallback khi bị refusal (beta server-side-fallback-2026-07-01).
+_SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5-2"}
+
+MAX_TOKENS = 16000
+
+
+def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    price_in, price_out = PRICING.get(model, _DEFAULT_PRICE)
+    return (input_tokens * price_in + output_tokens * price_out) / 1_000_000
+
+
+def _should_fallback(error: Exception) -> bool:
+    """Chỉ lỗi phía hạ tầng mới đổi model; request sai (400) thì đổi model cũng lỗi y như cũ."""
+    if isinstance(error, anthropic.APIConnectionError):
+        return True
+    return isinstance(error, anthropic.APIStatusError) and (error.status_code == 429 or error.status_code >= 500)
+
+
+class LLMGateway:
+    def __init__(self, client: anthropic.Anthropic | None = None):
+        self._client = client
+        # Test gán lại hàm này để giả lập model.
+        self.invoke = self._invoke_claude
+
+    @property
+    def client(self) -> anthropic.Anthropic:
+        if self._client is None:
+            self._client = anthropic.Anthropic()
+        return self._client
+
+    def _invoke_claude(self, model: str, **params):
+        params.setdefault("max_tokens", MAX_TOKENS)
+        params.setdefault("output_config", {"effort": LLM_EFFORT})
+        if model in _SERVER_FALLBACK_MODELS:
+            return self.client.beta.messages.create(
+                model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params
+            )
+        return self.client.messages.create(model=model, **params)
+
+    def create(self, agent: str, **params):
+        """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
+        models = [LLM_MODEL] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
+        for index, model in enumerate(models):
+            t0 = time.perf_counter()
+            with tracer.start_as_current_span("llm.call") as span:
+                span.set_attribute("agent.name", agent)
+                span.set_attribute("llm.model", model)
+                span.set_attribute("llm.used_fallback", index > 0)
+                try:
+                    response = self.invoke(model, **params)
+                except Exception as error:
+                    llm_call_counter.add(1, {"agent": agent, "model": model, "stop_reason": "error"})
+                    if index + 1 < len(models) and _should_fallback(error):
+                        span.record_exception(error)
+                        span.set_status(trace.StatusCode.ERROR, str(error)[:200])
+                        continue
+                    raise
+
+                elapsed_ms = (time.perf_counter() - t0) * 1000
+                served = response.model or model  # server-side fallback có thể đổi model
+                in_tok, out_tok = response.usage.input_tokens, response.usage.output_tokens
+                cost = calc_cost(served, in_tok, out_tok)
+
+                span.set_attribute("llm.served_model", served)
+                span.set_attribute("llm.stop_reason", response.stop_reason or "")
+                span.set_attribute("llm.input_tokens", in_tok)
+                span.set_attribute("llm.output_tokens", out_tok)
+                span.set_attribute("llm.cost_usd", round(cost, 6))
+                span.set_attribute("llm.latency_ms", round(elapsed_ms))
+
+                attrs = {"agent": agent, "model": served, "stop_reason": response.stop_reason or ""}
+                llm_call_counter.add(1, attrs)
+                llm_input_tokens.add(in_tok, attrs)
+                llm_output_tokens.add(out_tok, attrs)
+                llm_latency_ms.record(elapsed_ms, attrs)
+                llm_cost_usd.add(int(cost * 1_000_000), attrs)  # micro-USD, dashboard hiện chia 1e6 (Phase 5 đổi sang USD)
+                return response

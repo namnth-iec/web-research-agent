@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
-from agent import Agent
+from agent import Agent, build_chat_agent
 
 app = FastAPI(title="AI Agent - Assignment 1")
 FastAPIInstrumentor.instrument_app(app)  # auto-trace every HTTP request
@@ -30,7 +30,7 @@ sessions: dict[str, Agent] = {}
 
 def get_agent(session_id: str) -> Agent:
     if session_id not in sessions:
-        sessions[session_id] = Agent(service_api_key="sk-admin-001")
+        sessions[session_id] = build_chat_agent()
     return sessions[session_id]
 
 
@@ -52,11 +52,9 @@ class ChatResponse(BaseModel):
 def chat(req: ChatRequest):
     try:
         agent = get_agent(req.session_id)
-        audit_before = len(agent.get_audit_log())
         response = agent.run(req.message)
-
-        new_logs = agent.get_audit_log()[audit_before:]
-        tools_used = [log["tool"] for log in new_logs]
+        # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
+        tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
         return ChatResponse(response=response, tools_used=tools_used)
     except Exception as e:

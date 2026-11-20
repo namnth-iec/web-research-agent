@@ -4,7 +4,7 @@ CLI Interface - Interactive chat with the Agent.
 
 import json
 import sys
-from agent import Agent
+from agent import build_chat_agent
 
 
 def print_help():
@@ -25,7 +25,7 @@ def main():
     print("  Capabilities: Google Drive | RAG Memory")
     print("="*60)
 
-    agent = Agent(service_api_key="sk-admin-001")
+    agent = build_chat_agent()
 
     print_help()
 
