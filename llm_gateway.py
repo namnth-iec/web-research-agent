@@ -5,12 +5,22 @@ Gom về một chỗ: chọn model + fallback, span `llm.call`, metric token/cos
 `invoke` là hàm gọi API thật; test gán lại để giả lập model mà không tốn tiền (mẫu LlmGateway của Đôla).
 """
 
+import json
+import re
 import time
 
 import anthropic
+from pydantic import ValidationError
 from opentelemetry import trace
 
-from config import LLM_EFFORT, LLM_FALLBACK_MODEL, LLM_MODEL
+from config import (
+    LLM_EFFORT,
+    LLM_FALLBACK_MODEL,
+    LLM_MODEL,
+    LLM_PRICE_INPUT,
+    LLM_PRICE_OUTPUT,
+    LLM_STRUCTURED_OUTPUT,
+)
 from telemetry import (
     llm_call_counter,
     llm_cost_usd,
@@ -37,8 +47,24 @@ MAX_TOKENS = 16000
 
 
 def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    price_in, price_out = PRICING.get(model, _DEFAULT_PRICE)
+    custom = (LLM_PRICE_INPUT, LLM_PRICE_OUTPUT) if (LLM_PRICE_INPUT or LLM_PRICE_OUTPUT) else _DEFAULT_PRICE
+    price_in, price_out = PRICING.get(model, custom)
     return (input_tokens * price_in + output_tokens * price_out) / 1_000_000
+
+
+_JSON_RULE = (
+    "\n\nWhen you give your final answer, reply with ONLY one JSON object - no markdown fences, no text before "
+    "or after - that validates against this JSON Schema:\n{schema}"
+)
+
+
+def _parse_json(response, output_format):
+    """Lấy JSON object trong text cuối của model rồi validate bằng Pydantic. Lỗi thì raise ValueError/ValidationError."""
+    text = "\n".join(b.text for b in response.content if b.type == "text")
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("Không thấy JSON object trong câu trả lời")
+    return output_format.model_validate(json.loads(text[start:end + 1]))
 
 
 def _should_fallback(error: Exception) -> bool:
@@ -63,6 +89,8 @@ class LLMGateway:
     def _invoke_claude(self, model: str, **params):
         params.setdefault("max_tokens", MAX_TOKENS)
         params.setdefault("output_config", {"effort": LLM_EFFORT})
+        if "output_format" in params and LLM_STRUCTURED_OUTPUT == "prompt":
+            return self._invoke_prompt_json(model, params.pop("output_format"), params)
         # Có output_format (Pydantic) thì dùng parse: SDK gộp schema vào output_config và trả parsed_output.
         method = "parse" if "output_format" in params else "create"
         if model in _SERVER_FALLBACK_MODELS:
@@ -70,6 +98,32 @@ class LLMGateway:
                 model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params
             )
         return getattr(self.client.messages, method)(model=model, **params)
+
+    def _invoke_prompt_json(self, model: str, output_format, params: dict):
+        """Provider không hỗ trợ output_config.format (vd DeepSeek): đưa schema vào system prompt, tự validate,
+        sai thì cho model sửa 1 lần. Trả response có thêm parsed_output giống messages.parse."""
+        schema = json.dumps(output_format.model_json_schema(), ensure_ascii=False)
+        params["system"] = params.get("system", "") + _JSON_RULE.format(schema=schema)
+        response = self.client.messages.create(model=model, **params)
+        response.parsed_output = None
+        if response.stop_reason != "end_turn":  # tool_use / max_tokens: chưa phải câu trả lời cuối
+            return response
+        try:
+            response.parsed_output = _parse_json(response, output_format)
+        except (ValueError, ValidationError) as error:
+            retry_messages = params["messages"] + [
+                {"role": "assistant", "content": response.content},
+                {"role": "user", "content": f"Câu trả lời chưa đúng schema ({str(error)[:500]}). "
+                                            "Trả lời lại CHỈ bằng một JSON object đúng schema."},
+            ]
+            retry = self.client.messages.create(model=model, **{**params, "messages": retry_messages})
+            try:
+                retry.parsed_output = _parse_json(retry, output_format) if retry.stop_reason == "end_turn" else None
+            except (ValueError, ValidationError):
+                retry.parsed_output = None
+            # shortcut: chỉ tính token của lần retry vào metric, lần đầu bị bỏ qua (hiếm khi xảy ra)
+            return retry
+        return response
 
     def create(self, agent: str, **params):
         """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""

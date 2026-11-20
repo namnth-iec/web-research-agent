@@ -119,6 +119,58 @@ def test_no_fallback_on_request_bug(monkeypatch):
     assert calls == [llm_gateway.LLM_MODEL]
 
 
-def test_calc_cost():
+def test_calc_cost(monkeypatch):
+    monkeypatch.setattr(llm_gateway, "LLM_PRICE_INPUT", 0)
+    monkeypatch.setattr(llm_gateway, "LLM_PRICE_OUTPUT", 0)
     assert calc_cost("claude-opus-5-5", 1_000_000, 1_000_000) == 24.0
     assert calc_cost("model-la", 1_000_000, 0) == 4.0  # model lạ tính theo giá Opus
+
+
+# ── Provider không có structured output (DeepSeek qua endpoint Anthropic) ──
+
+class _Lead(__import__("pydantic").BaseModel):
+    company: str
+
+
+class _FakeClient:
+    def __init__(self, *texts, stop="end_turn"):
+        self.texts, self.calls = list(texts), []
+        self.messages = NS(create=self._create)
+        self.stop = stop
+
+    def _create(self, **params):
+        self.calls.append(params)
+        return reply(self.stop, text(self.texts.pop(0)))
+
+
+def _prompt_gateway(monkeypatch, client):
+    monkeypatch.setattr(llm_gateway, "LLM_STRUCTURED_OUTPUT", "prompt")
+    return LLMGateway(client=client)
+
+
+def test_prompt_json_parses_fenced_json(monkeypatch):
+    client = _FakeClient('```json\n{"company": "FPT Software"}\n```')
+    out = _prompt_gateway(monkeypatch, client).create(agent="t", system="sys", messages=[{"role": "user", "content": "x"}],
+                                                      output_format=_Lead)
+    assert out.parsed_output == _Lead(company="FPT Software")
+    assert "JSON Schema" in client.calls[0]["system"] and "output_format" not in client.calls[0]
+
+
+def test_prompt_json_retries_once_on_wrong_schema(monkeypatch):
+    client = _FakeClient('{"name": "Long"}', '{"company": "FPT"}')
+    out = _prompt_gateway(monkeypatch, client).create(agent="t", messages=[{"role": "user", "content": "x"}], output_format=_Lead)
+    assert out.parsed_output.company == "FPT" and len(client.calls) == 2
+
+
+def test_prompt_json_gives_up_after_retry(monkeypatch):
+    client = _FakeClient("không phải json", "vẫn không")
+    agent = Agent("t", "sys", [], api_key="", gateway=_prompt_gateway(monkeypatch, client), output_format=_Lead)
+    with pytest.raises(AgentError, match="JSON"):
+        agent.run("hi")
+
+
+def test_custom_price_for_unknown_model(monkeypatch):
+    monkeypatch.setattr(llm_gateway, "LLM_PRICE_INPUT", 0.5)
+    monkeypatch.setattr(llm_gateway, "LLM_PRICE_OUTPUT", 1.0)
+    assert calc_cost("deepseek-flash", 1_000_000, 1_000_000) == 1.5
+    assert calc_cost("claude-opus-5-5", 1_000_000, 0) == 4.0

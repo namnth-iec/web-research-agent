@@ -9,6 +9,14 @@ LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
 # Model dự phòng khi model chính lỗi kết nối/429/5xx; để trống = không fallback
 LLM_FALLBACK_MODEL = os.getenv("LLM_FALLBACK_MODEL", "")
 LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
+# Structured output: "native" (Claude, messages.parse) hoặc "prompt" (provider tương thích Anthropic như DeepSeek:
+# schema đưa vào system prompt rồi tự validate). Để trống = tự chọn theo ANTHROPIC_BASE_URL.
+_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "")
+LLM_STRUCTURED_OUTPUT = os.getenv("LLM_STRUCTURED_OUTPUT", "") or (
+    "native" if not _BASE_URL or "anthropic.com" in _BASE_URL else "prompt")
+# Giá USD / 1M token cho model không có trong bảng PRICING (vd deepseek-*); để trống = tính theo giá Opus
+LLM_PRICE_INPUT = float(os.getenv("LLM_PRICE_INPUT", "0") or 0)
+LLM_PRICE_OUTPUT = float(os.getenv("LLM_PRICE_OUTPUT", "0") or 0)
 
 # Embeddings
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
