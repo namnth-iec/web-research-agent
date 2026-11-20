@@ -30,7 +30,9 @@ resource = Resource.create({"service.name": SERVICE_NAME, "service.version": "1.
 
 # ── Tracing ───────────────────────────────────────────────────────────────────
 _tracer_provider = TracerProvider(resource=resource)
-_tracer_provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
+# Có collector thì xem trên Grafana/Tempo; chỉ in ra terminal khi chạy không có collector.
+if not OTLP_ENDPOINT:
+    _tracer_provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
 
 if OTLP_ENDPOINT:
     try:
@@ -48,10 +50,8 @@ trace.set_tracer_provider(_tracer_provider)
 tracer: trace.Tracer = trace.get_tracer(SERVICE_NAME)
 
 # ── Metrics ───────────────────────────────────────────────────────────────────
-_metric_readers = [
-    PeriodicExportingMetricReader(
-        ConsoleMetricExporter(), export_interval_millis=60_000
-    )
+_metric_readers = [] if OTLP_ENDPOINT else [
+    PeriodicExportingMetricReader(ConsoleMetricExporter(), export_interval_millis=60_000)
 ]
 
 if OTLP_ENDPOINT:
