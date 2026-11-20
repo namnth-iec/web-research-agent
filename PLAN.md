@@ -11,7 +11,7 @@ Mỗi sáng người dùng mở UI và thấy sẵn một bản briefing cho t�
 
 | Phần | Lựa chọn |
 |---|---|
-| LLM | Anthropic SDK (`anthropic` 2.1.0 đã cài), model đọc từ env `LLM_MODEL`, mặc định `claude-opus-5-5` |
+| LLM | Anthropic SDK (`anthropic` 2.11.0 đã cài), model đọc từ env `LLM_MODEL`, mặc định `claude-opus-5-5` |
 | Embedding | Giữ OpenAI `text-embedding-3-small` (Anthropic không có embedding API) |
 | Email | Gmail IMAP/SMTP + App Password (stdlib `imaplib`/`smtplib`/`email`) |
 | Web/News search | Tavily (`tavily-python`) gọi như **client tool** để mọi lần gọi đi qua Tool Registry 6 bước. Không dùng server tool `web_search` của Anthropic vì Registry không chặn/audit được nó |
@@ -83,7 +83,7 @@ Mỗi sáng người dùng mở UI và thấy sẵn một bản briefing cho t�
 - Structured output: `client.messages.parse(model, max_tokens, messages, output_format=PydanticModel)` → `response.parsed_output`.
 - Strict tool: thêm `"strict": True` vào tool definition, schema có `additionalProperties: false`.
 - Fallback khi bị refusal (khuyến nghị bật với `claude-opus-5-5`): `client.beta.messages.create(..., betas=["server-side-fallback-2026-07-01"], fallbacks="default")`.
-- OTel của SDK: `Anthropic(open_telemetry={"tracer_provider": provider})`. Gọi SDK bên trong span của mình thì span của SDK nằm dưới span đó. **Cần kiểm chứng option này có trên bản 2.1.0 trước khi dùng.**
+- OTel của SDK: `Anthropic(open_telemetry={"tracer_provider": provider})`. Gọi SDK bên trong span của mình thì span của SDK nằm dưới span đó. **Cần kiểm chứng option này có trên bản 2.11.0 trước khi dùng.**
 - Giá theo 1M token (input/output): `claude-opus-5-5` $4/$20 · `claude-sonnet-5-5` $2/$10 · `claude-haiku-5-5` $0.10/$0.50 · `claude-sonnet-4-6` $3/$15.
 
 ### Allowed APIs — bên ngoài
