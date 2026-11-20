@@ -31,7 +31,8 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
         if field not in arguments:
             raise ValueError(f"[SCHEMA] Missing required field: '{field}'")
 
-    type_map = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
+    type_map = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
+                "array": list, "object": dict}
     for key, value in arguments.items():
         if key in properties:
             expected_type = properties[key].get("type")
@@ -78,6 +79,16 @@ USER_DB: dict[str, dict] = {
         "role": "guest",
         "scopes": ["drive:read", "memory:read"],
     },
+    # Mỗi agent một key, chỉ đủ scope cho việc của nó. Không agent LLM nào có email:send/kb:write:
+    # chỉ executor (code, chạy sau khi người duyệt bấm Approve) mới gửi mail/lưu KB được.
+    "sk-email-agent": {"user_id": "email_agent", "role": "agent", "scopes": ["email:read"]},
+    "sk-web-agent": {"user_id": "web_agent", "role": "agent", "scopes": ["web:read"]},
+    "sk-company-agent": {"user_id": "company_agent", "role": "agent", "scopes": ["company:read", "memory:read"]},
+    "sk-calendar-agent": {"user_id": "calendar_agent", "role": "agent", "scopes": ["calendar:read"]},
+    "sk-memory-agent": {"user_id": "memory_agent", "role": "agent", "scopes": ["memory:read", "memory:write"]},
+    "sk-report-agent": {"user_id": "report_agent", "role": "agent", "scopes": ["report:write"]},
+    "sk-approval-executor": {"user_id": "approval_executor", "role": "executor", "scopes": ["email:send", "kb:write"]},
+    "sk-chat-user": {"user_id": "chat_user", "role": "user", "scopes": ["memory:read", "company:read", "web:read"]},
 }
 
 

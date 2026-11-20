@@ -2,6 +2,7 @@
 Memory Tools - Long-term memory using RAG (embed + vector search).
 """
 
+import uuid
 from datetime import datetime
 from registry.models import ToolDefinition
 from services import embedding, vectorstore
@@ -94,4 +95,44 @@ search_memory_tool = ToolDefinition(
 )
 
 
+# ============================================================
+# Tool 3: SAVE TO KNOWLEDGE BASE (chỉ executor sau khi duyệt)
+# ============================================================
+
+KB_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "kb.web-research-agent")
+
+
+def save_to_kb(company: str, domain: str, markdown: str) -> dict:
+    """Lưu briefing đã duyệt; id = uuid5(domain) nên lưu lại cùng công ty sẽ ghi đè, không tạo bản trùng."""
+    domain = domain.strip().lower()
+    vector = embedding.embed_query(markdown[:6000])
+    point_id = str(uuid.uuid5(KB_NAMESPACE, domain))
+    vectorstore.save_memory(
+        text=markdown,
+        embedding=vector,
+        metadata={"category": "company_profile", "company": company, "domain": domain,
+                  "created_at": datetime.now().isoformat()},
+        point_id=point_id,
+    )
+    return {"status": "saved", "company": company, "domain": domain, "id": point_id}
+
+
+save_to_kb_tool = ToolDefinition(
+    name="save_to_kb",
+    description="Save an approved company briefing to the knowledge base (one entry per company domain).",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "company": {"type": "string"},
+            "domain": {"type": "string"},
+            "markdown": {"type": "string"},
+        },
+        "required": ["company", "domain", "markdown"],
+    },
+    required_scopes=["kb:write"],
+    handler=save_to_kb,
+)
+
+
 ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool]
+EXECUTOR_KB_TOOLS = [save_to_kb_tool]

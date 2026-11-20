@@ -224,10 +224,10 @@ Không đổi thứ tự 6 bước của Registry. Không thêm framework agent.
 7. Drive tools: giữ code nhưng không gán cho agent nào (ngoài spec).
 
 ### Verification
-- [ ] `scripts/smoke_tools.py` gọi từng tool qua `ToolRegistry.call`, mọi tool trả về `{"result":...}`
-- [ ] Gọi `send_email` bằng `sk-email-agent` → `[SCOPES]` bị từ chối và ghi audit `failed`
-- [ ] `fetch_url("http://127.0.0.1:9004")` bị chặn
-- [ ] Tạo được DOCX/PDF từ một markdown tiếng Việt có dấu, hiển thị đúng dấu
+- [ ] `scripts/smoke_tools.py` gọi từng tool qua `ToolRegistry.call`, mọi tool trả về `{"result":...}` (query_company, export_report OK; web/news/fetch_url, calendar, email chờ key)
+- [x] Gọi `send_email` bằng `sk-email-agent` → `[SCOPES]` bị từ chối và ghi audit `failed` (`tests/test_tools.py`)
+- [x] `fetch_url("http://127.0.0.1:9004")` bị chặn (cùng localhost, 169.254.169.254, IP private, file://)
+- [x] Tạo được DOCX/PDF từ một markdown tiếng Việt có dấu, hiển thị đúng dấu (font Arial trên Windows, DejaVu trên Linux, override bằng `REPORT_FONT`)
 
 ### Anti-pattern guards
 Không gọi Tavily/IMAP/Calendar trực tiếp từ agent mà không qua Registry. Không thêm param ngoài Phase 0. Không hardcode secret.

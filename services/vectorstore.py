@@ -28,15 +28,15 @@ def ensure_collection():
         )
 
 
-def save_memory(text: str, embedding: list[float], metadata: dict = None):
-    """Save a single memory entry to the vector store."""
+def save_memory(text: str, embedding: list[float], metadata: dict = None, point_id: str = None):
+    """Save a single memory entry to the vector store. Cùng point_id thì ghi đè (upsert)."""
     ensure_collection()
     payload = {"text": text}
     if metadata:
         payload.update(metadata)
 
     point = PointStruct(
-        id=str(uuid.uuid4()),
+        id=point_id or str(uuid.uuid4()),
         vector=embedding,
         payload=payload,
     )

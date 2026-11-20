@@ -28,3 +28,13 @@ GOOGLE_DRIVE_FOLDER_ID = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
 OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "ai-agent")
 # Set OTEL_EXPORTER_OTLP_ENDPOINT to enable OTLP export (e.g., http://localhost:4318)
 OTEL_EXPORTER_OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+
+# Phase 2 tools
+GOOGLE_CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID", "")
+GMAIL_ADDRESS = os.getenv("GMAIL_ADDRESS", "")
+GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+COMPANY_DB_PATH = os.getenv("COMPANY_DB_PATH", "data/company.db")
+REPORTS_DIR = os.getenv("REPORTS_DIR", "reports")
+# Font TTF có dấu tiếng Việt cho PDF; để trống thì tự tìm Arial (Windows) / DejaVu (Linux)
+REPORT_FONT = os.getenv("REPORT_FONT", "")

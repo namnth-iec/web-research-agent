@@ -1,0 +1,48 @@
+[
+  {
+    "case": "fpt_software",
+    "from_name": "Nguyễn Hoàng Long",
+    "from_email": "long.nh@fpt.com",
+    "subject": "Đề xuất hợp tác triển khai AI Agent cho khối doanh nghiệp",
+    "body": "Chào anh/chị,\n\nTôi là Nguyễn Hoàng Long, Business Development Manager tại FPT Software. Chúng tôi đang mở rộng mảng giải pháp AI cho khách hàng doanh nghiệp tại Việt Nam và Nhật Bản, và rất quan tâm đến sản phẩm trợ lý nghiên cứu khách hàng của bên anh/chị.\n\nTôi muốn đề xuất một buổi họp online 45 phút vào 9:30 sáng thứ Năm, 26/11/2026 để trao đổi khả năng hợp tác (white-label hoặc tích hợp vào nền tảng của FPT).\n\nTrân trọng,\nNguyễn Hoàng Long\nBusiness Development Manager - FPT Software\n0903 123 456"
+  },
+  {
+    "case": "vinamilk",
+    "from_name": "Trần Thị Mai",
+    "from_email": "mai.tt@vinamilk.com.vn",
+    "subject": "Tìm hiểu giải pháp tự động hoá báo cáo thị trường",
+    "body": "Kính gửi Quý công ty,\n\nTôi là Trần Thị Mai, Trưởng nhóm Market Intelligence, Phòng Marketing - Vinamilk. Bộ phận chúng tôi hiện tổng hợp tin tức đối thủ và thị trường sữa hoàn toàn thủ công mỗi tuần.\n\nChúng tôi muốn tìm hiểu giải pháp agent tự động thu thập và tóm tắt tin tức. Nhờ anh/chị gửi tài liệu giới thiệu và báo giá sơ bộ. Nếu thuận tiện, chúng tôi có thể gặp trực tiếp tại văn phòng Vinamilk (10 Tân Trào, Q.7) vào chiều thứ Ba 01/12/2026.\n\nTrân trọng,\nTrần Thị Mai"
+  },
+  {
+    "case": "samsung_vn",
+    "from_name": "Park Ji-hoon",
+    "from_email": "j.park@samsung.com",
+    "subject": "Follow-up after Vietnam ICT Expo - QA automation",
+    "body": "Hello,\n\nWe met briefly at Vietnam ICT Expo in September. As discussed, Samsung Electronics Vietnam (SEV) is evaluating AI-assisted QA automation for our manufacturing software teams in Bac Ninh and Thai Nguyen.\n\nCould we schedule a call next week? I am available on Wednesday 25/11/2026 at 14:00 (GMT+7). Please prepare a short overview of your team and relevant case studies.\n\nBest regards,\nPark Ji-hoon\nQA Director, Samsung Electronics Vietnam"
+  },
+  {
+    "case": "shopee_vn",
+    "from_name": "Lê Minh Khoa",
+    "from_email": "khoa.le@shopee.vn",
+    "subject": "Shopee Việt Nam - Tìm đối tác xây dựng chatbot hỗ trợ người bán",
+    "body": "Chào anh/chị,\n\nMình là Lê Minh Khoa, Product Manager mảng Seller Experience tại Shopee Việt Nam. Team mình đang tìm đối tác xây dựng chatbot AI giúp người bán tra cứu chính sách và xử lý đơn hàng nhanh hơn, đặc biệt trước mùa sale 12.12.\n\nAnh/chị có thể gửi portfolio các dự án chatbot/agent đã làm không? Nếu phù hợp, mình đề xuất họp online 10:00 thứ Sáu 27/11/2026.\n\nCảm ơn anh/chị,\nLê Minh Khoa\nShopee Việt Nam"
+  },
+  {
+    "case": "viettel_solutions",
+    "from_name": "Phạm Đức Anh",
+    "from_email": "anhpd@viettel.com.vn",
+    "subject": "Viettel Solutions - Mời hợp tác dự án chuyển đổi số (kèm hồ sơ năng lực)",
+    "body": "Kính gửi anh/chị,\n\nViettel Solutions đang triển khai gói chuyển đổi số cho một số Sở, ngành và doanh nghiệp nhà nước, trong đó có hạng mục trợ lý AI tra cứu văn bản.\n\nChúng tôi gửi kèm hồ sơ năng lực và yêu cầu sơ bộ. Mong anh/chị xem trước và phản hồi khả năng tham gia với vai trò đối tác công nghệ. Đề xuất họp tại trụ sở Viettel (Lô D26, Cầu Giấy, Hà Nội) lúc 15:00 thứ Tư 02/12/2026.\n\nTrân trọng,\nPhạm Đức Anh\nGiám đốc Dự án - Viettel Solutions",
+    "attachment": {
+      "filename": "Viettel_Solutions_Yeu_cau_so_bo.docx",
+      "markdown": "# Viettel Solutions - Yêu cầu sơ bộ\n\n## Về Viettel Solutions\nViettel Solutions là đơn vị thuộc Tập đoàn Công nghiệp - Viễn thông Quân đội (Viettel), cung cấp giải pháp chuyển đổi số cho Chính phủ và doanh nghiệp.\n\n## Phạm vi dự án\n- Trợ lý AI tra cứu văn bản pháp quy cho cán bộ\n- Tích hợp với hệ thống quản lý văn bản hiện có\n- Triển khai on-premise, dữ liệu không ra khỏi hạ tầng của khách hàng\n\n## Yêu cầu với đối tác\n1. Có kinh nghiệm triển khai LLM/RAG tiếng Việt\n2. Đáp ứng yêu cầu bảo mật dữ liệu cấp độ 3\n3. Có đội ngũ hỗ trợ tại Hà Nội\n\n## Mốc thời gian\n- Nhận hồ sơ đối tác: trước 10/12/2026\n- Dự kiến khởi động: Quý 1/2027\n"
+    }
+  },
+  {
+    "case": "bosch_vn",
+    "from_name": "Nguyễn Văn An",
+    "from_email": "an.nguyen@vn.bosch.com",
+    "subject": "Bosch Vietnam - Inquiry about AI research assistant for procurement",
+    "body": "Dear team,\n\nI am Nguyen Van An from the Purchasing department of Bosch Vietnam. We received your company profile some time ago and would now like to learn more.\n\nOur procurement team spends significant time researching new suppliers before each meeting. We are interested in an AI assistant that prepares supplier briefings automatically. Could we have an introduction call on Thursday 03/12/2026 at 10:00?\n\nKind regards,\nNguyen Van An\nPurchasing Specialist, Bosch Vietnam"
+  }
+]

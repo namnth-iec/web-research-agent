@@ -1,5 +1,5 @@
 from typing import Callable
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ToolDefinition(BaseModel):
@@ -10,5 +10,4 @@ class ToolDefinition(BaseModel):
     required_scopes: list[str]
     handler: Callable
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
