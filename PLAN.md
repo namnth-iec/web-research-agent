@@ -210,7 +210,7 @@ Không đổi thứ tự 6 bước của Registry. Không thêm framework agent.
 **Không agent LLM nào có `email:send`.** Đây là lớp chặn cuối cho Security Harness.
 
 ### Việc cần làm (mẫu khai báo: `tools/memory.py`; mẫu service: `services/drive_service.py`)
-0. **Ngày đầu tiên:** kiểm chứng Calendar với service account (`events().list` trên calendar đã share). Nếu lỗi 404/403 thì chuyển sang OAuth user ngay.
+0. **Ngày đầu tiên:** kiểm chứng Calendar với service account (`events().list` trên calendar đã share). Nếu lỗi 404/403 thì chuyển sang OAuth user ngay. ✅ 20/11: service account đọc được calendar đã share, không cần OAuth.
 1. `services/email_service.py` + `tools/email.py`
    - `fetch_new_emails(since_days)`: UNSEEN, dùng `BODY.PEEK[]`, trả về metadata, body text và danh sách attachment. Chỉ đặt `\Seen` sau khi pipeline xong.
    - `parse_attachment(email_id, filename)`: lưu file vào temp rồi gọi `file_reader.read_file()`
