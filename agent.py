@@ -27,8 +27,13 @@ class Agent:
         tools: list[ToolDefinition],
         api_key: str,
         gateway: LLMGateway | None = None,
+        output_format: type | None = None,
+        effort: str | None = None,
     ):
         self.name = name
+        # output_format (Pydantic): run() trả object đã validate thay vì text.
+        self.output_format = output_format
+        self.effort = effort
         self.system_prompt = system_prompt
         self.api_key = api_key
         self.gateway = gateway or LLMGateway()
@@ -38,7 +43,7 @@ class Agent:
         for tool in tools:
             self.registry.register(tool)
 
-    def run(self, user_message: str) -> str:
+    def run(self, user_message: str):
         run_id = str(uuid.uuid4())
         self.last_run_id = run_id
         agent_run_counter.add(1, {"agent": self.name})
@@ -51,12 +56,14 @@ class Agent:
             span.set_attribute("user.message_length", len(user_message))
 
             for turn in range(1, MAX_TURNS + 1):
-                response = self.gateway.create(
-                    agent=self.name,
-                    system=self.system_prompt,
-                    tools=tools,
-                    messages=self.conversation_history,
-                )
+                params = {"system": self.system_prompt, "messages": self.conversation_history}
+                if tools:
+                    params["tools"] = tools
+                if self.output_format:
+                    params["output_format"] = self.output_format
+                if self.effort:
+                    params["output_config"] = {"effort": self.effort}
+                response = self.gateway.create(agent=self.name, **params)
                 stop = response.stop_reason
 
                 if stop not in ("end_turn", "tool_use", "pause_turn"):
@@ -67,7 +74,12 @@ class Agent:
                 self.conversation_history.append({"role": "assistant", "content": response.content})
 
                 if stop == "end_turn":
-                    text = "\n".join(b.text for b in response.content if b.type == "text")
+                    if self.output_format:
+                        span.set_attribute("agent.llm_turns", turn)
+                        if getattr(response, "parsed_output", None) is None:
+                            raise AgentError(f"Agent '{self.name}' không trả JSON hợp lệ")
+                        return response.parsed_output
+                    text ="\n".join(b.text for b in response.content if b.type == "text")
                     span.set_attribute("agent.llm_turns", turn)
                     span.set_attribute("agent.response_length", len(text))
                     return text
@@ -99,6 +111,12 @@ class Agent:
 
     def get_audit_log(self) -> list[dict]:
         return self.registry.get_audit_log()
+
+
+def structured_call(name: str, system: str, content: str, output_format: type,
+                    gateway: LLMGateway | None = None, effort: str | None = None):
+    """Một lần gọi LLM không tool, trả object theo schema (Email, Calendar, Company, Memory, Report, Approval)."""
+    return Agent(name, system, [], api_key="", gateway=gateway, output_format=output_format, effort=effort).run(content)
 
 
 # ── Chat agent cho /api/chat và CLI (Phase 3 chuyển 7 agent sang agents/definitions.py) ──

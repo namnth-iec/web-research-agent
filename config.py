@@ -38,3 +38,11 @@ COMPANY_DB_PATH = os.getenv("COMPANY_DB_PATH", "data/company.db")
 REPORTS_DIR = os.getenv("REPORTS_DIR", "reports")
 # Font TTF có dấu tiếng Việt cho PDF; để trống thì tự tìm Arial (Windows) / DejaVu (Linux)
 REPORT_FONT = os.getenv("REPORT_FONT", "")
+
+# Phase 3 pipeline
+APPROVAL_TOKEN = os.getenv("APPROVAL_TOKEN", "")
+# Briefing là tài liệu nội bộ: chỉ gửi cho team mình (mặc định chính hộp thư agent), không bao giờ gửi cho khách
+BRIEFING_RECIPIENT = os.getenv("BRIEFING_RECIPIENT", "") or GMAIL_ADDRESS
+SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() == "true"
+SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "8"))
+PIPELINE_WORKERS = int(os.getenv("PIPELINE_WORKERS", "3"))

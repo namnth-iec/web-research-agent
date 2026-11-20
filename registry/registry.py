@@ -156,7 +156,7 @@ class RateLimiter:
         return True
 
 
-rate_limiter = RateLimiter(max_calls=20, window_seconds=60)
+rate_limiter = RateLimiter(max_calls=60, window_seconds=60)
 
 
 # ============================================================

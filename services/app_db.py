@@ -1,0 +1,126 @@
+"""Trạng thái pipeline (SQLite): runs, email đã xử lý (idempotent), hàng chờ duyệt."""
+
+import json
+import os
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+
+APP_DB_PATH = os.getenv("APP_DB_PATH", "data/app.db")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY, trigger TEXT, status TEXT, trace_id TEXT,
+    started_at TEXT, finished_at TEXT, summary_json TEXT
+);
+CREATE TABLE IF NOT EXISTS processed_emails (
+    message_id TEXT PRIMARY KEY, run_id TEXT, status TEXT, reason TEXT, processed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, company TEXT, domain TEXT,
+    payload_json TEXT, status TEXT DEFAULT 'pending', reviewer_note TEXT, result_json TEXT,
+    created_at TEXT, decided_at TEXT
+);
+"""
+
+
+def _conn() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(APP_DB_PATH) or ".", exist_ok=True)
+    conn = sqlite3.connect(APP_DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(_SCHEMA)
+    return conn
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _row(row) -> dict | None:
+    if row is None:
+        return None
+    d = dict(row)
+    for key in ("summary_json", "payload_json", "result_json"):
+        if d.get(key):
+            d[key.removesuffix("_json")] = json.loads(d.pop(key))
+        else:
+            d.pop(key, None)
+    return d
+
+
+def create_run(run_id: str, trigger: str, trace_id: str):
+    with closing(_conn()) as c, c:
+        c.execute("INSERT INTO runs (id, trigger, status, trace_id, started_at) VALUES (?, ?, 'running', ?, ?)",
+                  (run_id, trigger, trace_id, _now()))
+
+
+def finish_run(run_id: str, status: str, summary: dict):
+    with closing(_conn()) as c, c:
+        c.execute("UPDATE runs SET status = ?, finished_at = ?, summary_json = ? WHERE id = ?",
+                  (status, _now(), json.dumps(summary, ensure_ascii=False), run_id))
+
+
+def get_run(run_id: str) -> dict | None:
+    with closing(_conn()) as c:
+        return _row(c.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone())
+
+
+def list_runs(limit: int = 20) -> list[dict]:
+    with closing(_conn()) as c:
+        return [_row(r) for r in c.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT ?", (limit,))]
+
+
+def claim_email(message_id: str, run_id: str) -> bool:
+    """Đánh dấu email đang xử lý; False nếu email đã được run khác nhận (job 8h và nút Run now không chạy trùng)."""
+    with closing(_conn()) as c, c:
+        cur = c.execute("INSERT OR IGNORE INTO processed_emails VALUES (?, ?, 'processing', '', ?)",
+                        (message_id, run_id, _now()))
+        return cur.rowcount == 1
+
+
+def finish_email(message_id: str, status: str, reason: str = ""):
+    with closing(_conn()) as c, c:
+        c.execute("UPDATE processed_emails SET status = ?, reason = ? WHERE message_id = ?", (status, reason, message_id))
+
+
+def release_email(message_id: str):
+    """Email lỗi: xóa dấu để lần chạy sau thử lại."""
+    with closing(_conn()) as c, c:
+        c.execute("DELETE FROM processed_emails WHERE message_id = ?", (message_id,))
+
+
+def create_approval(run_id: str, company: str, domain: str, payload: dict) -> int:
+    with closing(_conn()) as c, c:
+        cur = c.execute("INSERT INTO approvals (run_id, company, domain, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                        (run_id, company, domain, json.dumps(payload, ensure_ascii=False), _now()))
+        return cur.lastrowid
+
+
+def get_approval(approval_id: int) -> dict | None:
+    with closing(_conn()) as c:
+        return _row(c.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+
+
+def list_approvals(status: str | None = None, limit: int = 50) -> list[dict]:
+    with closing(_conn()) as c:
+        if status:
+            rows = c.execute("SELECT * FROM approvals WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
+        else:
+            rows = c.execute("SELECT * FROM approvals ORDER BY id DESC LIMIT ?", (limit,))
+        return [_row(r) for r in rows]
+
+
+def claim_approval(approval_id: int) -> bool:
+    """pending -> executing một cách nguyên tử: bấm Approve 2 lần (hoặc 2 tab) không gửi email 2 lần."""
+    with closing(_conn()) as c, c:
+        cur = c.execute("UPDATE approvals SET status = 'executing' WHERE id = ? AND status = 'pending'", (approval_id,))
+        return cur.rowcount == 1
+
+
+def finish_approval(approval_id: int, status: str, note: str, payload: dict, result: dict):
+    with closing(_conn()) as c, c:
+        c.execute(
+            "UPDATE approvals SET status = ?, reviewer_note = ?, payload_json = ?, result_json = ?, decided_at = ? "
+            "WHERE id = ?",
+            (status, note, json.dumps(payload, ensure_ascii=False), json.dumps(result, ensure_ascii=False), _now(), approval_id),
+        )

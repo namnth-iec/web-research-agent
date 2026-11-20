@@ -280,9 +280,10 @@ APScheduler 08:00  |  POST /api/run  |  Calendar trigger (họp ≤48h chưa có
 
 ### Verification
 - [ ] `seed_inbox.py` rồi `POST /api/run` → 6 approval item ở trạng thái pending, mỗi item có đủ 3 file
-- [ ] Trên Tempo, một trace `pipeline.run` có các span con: 7 agent, 3 agent nghiên cứu chạy chồng thời gian, các bước tool
+  - 20/11: chạy thật 2 email mẫu (Samsung, Viettel) qua `run_pipeline(emails=...)`: 2 approval pending, đủ 3 file, ~$0.49/email, ~118s. Chờ Gmail để chạy từ hộp thư.
+- [x] Trên Tempo, một trace `pipeline.run` có các span con: 7 agent, 3 agent nghiên cứu chạy chồng thời gian, các bước tool (20/11: 166 span, web/company/calendar bắt đầu cùng giây 4–6)
 - [ ] Approve → email đến hộp thư test; Reject → không gửi; Bosch → lưu KB, `search_memory("Bosch")` tìm thấy
-- [ ] Công ty có trong seed DB → bị bỏ qua và có log lý do
+- [x] Công ty có trong seed DB → bị bỏ qua và có log lý do (`tests/test_pipeline.py`)
 
 ### Anti-pattern guards
 Không để LLM quyết định thứ tự agent. Không cho agent LLM gọi `send_email`. Không submit thread khi thiếu context copy.

@@ -63,11 +63,13 @@ class LLMGateway:
     def _invoke_claude(self, model: str, **params):
         params.setdefault("max_tokens", MAX_TOKENS)
         params.setdefault("output_config", {"effort": LLM_EFFORT})
+        # Có output_format (Pydantic) thì dùng parse: SDK gộp schema vào output_config và trả parsed_output.
+        method = "parse" if "output_format" in params else "create"
         if model in _SERVER_FALLBACK_MODELS:
-            return self.client.beta.messages.create(
+            return getattr(self.client.beta.messages, method)(
                 model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params
             )
-        return self.client.messages.create(model=model, **params)
+        return getattr(self.client.messages, method)(model=model, **params)
 
     def create(self, agent: str, **params):
         """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
