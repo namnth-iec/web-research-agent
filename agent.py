@@ -12,7 +12,7 @@ from telemetry import agent_run_counter, tracer
 from tools.calendar import ALL_CALENDAR_TOOLS
 from tools.company import ALL_COMPANY_TOOLS
 from tools.google_drive import ALL_DRIVE_TOOLS
-from tools.memory import ALL_MEMORY_TOOLS
+from tools.memory import search_memory_tool
 from tools.web import ALL_WEB_TOOLS
 
 # Mỗi lượt = 1 lần gọi LLM; chặn agent gọi tool vòng vòng đốt tiền.
@@ -129,7 +129,7 @@ CHAT_SYSTEM_PROMPT = """You are the assistant of a B2B sales team. Tools:
 - Google Calendar: list_upcoming_events (meetings in the next N days, optional text filter).
 - Internal CRM: query_company (by email domain or company name).
 - Web: web_search, news_search (last 30 days), fetch_url.
-- Long-term memory / knowledge base: search_memory, save_memory (approved company briefings are stored here).
+- Long-term memory / knowledge base: search_memory (read-only; approved company briefings are stored here).
 - Google Drive: list_drive_files, read_drive_file.
 
 Guidelines:
@@ -143,6 +143,6 @@ Guidelines:
 
 
 def build_chat_agent() -> Agent:
-    tools = ALL_CALENDAR_TOOLS + ALL_COMPANY_TOOLS + ALL_WEB_TOOLS + ALL_MEMORY_TOOLS + ALL_DRIVE_TOOLS
+    tools = ALL_CALENDAR_TOOLS + ALL_COMPANY_TOOLS + ALL_WEB_TOOLS + [search_memory_tool] + ALL_DRIVE_TOOLS
     prompt = CHAT_SYSTEM_PROMPT.format(today=date.today().isoformat())
     return Agent("chat", prompt, tools, api_key="sk-chat-user")

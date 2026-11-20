@@ -12,9 +12,8 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
@@ -40,13 +39,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Web Research Agent", lifespan=lifespan)
 FastAPIInstrumentor.instrument_app(app)  # auto-trace every HTTP request
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Không bật CORS: UI chạy cùng origin; CORS "*" cho phép mọi website gọi /api/chat từ trình duyệt người dùng.
 
 # Per-session agents (keyed by session_id)
 sessions: dict[str, Agent] = {}
@@ -63,6 +56,10 @@ def get_agent(session_id: str) -> Agent:
 class ChatRequest(BaseModel):
     session_id: str = "default"
     message: str
+
+
+class ClearRequest(BaseModel):
+    session_id: str = "default"
 
 
 class ChatResponse(BaseModel):
@@ -90,17 +87,11 @@ def chat(req: ChatRequest):
 
 
 @app.post("/api/clear")
-def clear_session(req: ChatRequest):
+def clear_session(req: ClearRequest):
     session_id = req.session_id or "default"
     if session_id in sessions:
         sessions[session_id].clear_history()
     return {"status": "cleared", "session_id": session_id}
-
-
-@app.get("/api/audit")
-def get_audit(session_id: str = "default"):
-    agent = get_agent(session_id)
-    return {"audit_log": agent.get_audit_log()}
 
 
 @app.get("/api/health")
@@ -110,13 +101,21 @@ def health():
 
 # ---- Briefing pipeline + Human Approval ----
 
-def require_token(x_approval_token: str | None = Header(None), token: str | None = Query(None)):
-    """Endpoint briefing chứa dữ liệu khách và có quyền gửi email: bắt buộc token (header, hoặc ?token= cho link tải file)."""
+def require_token(x_approval_token: str | None = Header(None)):
+    """Endpoint briefing chứa dữ liệu khách và có quyền gửi email: bắt buộc token.
+    Chỉ nhận qua header: token trong URL sẽ nằm trong access log và span OTel (http.url)."""
     if not APPROVAL_TOKEN:
         raise HTTPException(503, "Chưa cấu hình APPROVAL_TOKEN trong .env")
-    given = x_approval_token or token or ""
+    given = x_approval_token or ""
     if not secrets.compare_digest(given.encode(), APPROVAL_TOKEN.encode()):
         raise HTTPException(401, "Sai hoặc thiếu approval token")
+
+
+@app.get("/api/audit", dependencies=[Depends(require_token)])
+def get_audit(session_id: str = "default"):
+    # Audit log dùng chung mọi session và chứa nội dung briefing (tham số send_email/save_to_kb)
+    agent = get_agent(session_id)
+    return {"audit_log": agent.get_audit_log()}
 
 
 class RunRequest(BaseModel):

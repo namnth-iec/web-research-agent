@@ -1,6 +1,7 @@
 """Calendar Service - Google Calendar v3 qua service account (calendar phải được share cho email của service account)."""
 
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 
 from google.oauth2 import service_account
@@ -10,6 +11,8 @@ from config import GOOGLE_CALENDAR_ID, GOOGLE_SERVICE_ACCOUNT_FILE
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 _service = None
+# httplib2 bên dưới client Google không thread-safe; chat (nhiều người) và pipeline (3 email song song) gọi cùng lúc.
+_lock = threading.Lock()
 
 
 def _get_service():
@@ -36,7 +39,8 @@ def list_upcoming_events(days_ahead: int = 14, query: str = None) -> dict:
     }
     if query:
         params["q"] = query
-    items = _get_service().events().list(**params).execute().get("items", [])
+    with _lock:
+        items = _get_service().events().list(**params).execute().get("items", [])
     events = []
     for e in items:
         attendees = [a.get("email", "") for a in e.get("attendees", [])]

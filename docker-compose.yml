@@ -21,7 +21,7 @@ services:
     volumes:
       - ./observability/otel-collector.yaml:/etc/otel/config.yaml:ro
     ports:
-      - "4318:4318"   # OTLP HTTP  ← agent app sends here
+      - "127.0.0.1:4318:4318"   # OTLP HTTP  ← agent app sends here
     depends_on:
       - tempo
     restart: unless-stopped
@@ -34,7 +34,7 @@ services:
       - ./observability/tempo.yaml:/etc/tempo.yaml:ro
       - tempo-data:/tmp/tempo
     ports:
-      - "3200:3200"   # Tempo HTTP API (Grafana datasource)
+      - "127.0.0.1:3200:3200"   # Tempo HTTP API (Grafana datasource)
     restart: unless-stopped
 
   # ── Prometheus (metrics storage) ──────────────────────────────────────────
@@ -48,7 +48,7 @@ services:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"   # Prometheus UI
+      - "127.0.0.1:9090:9090"   # Prometheus UI
     depends_on:
       - otel-collector
     restart: unless-stopped
@@ -66,7 +66,7 @@ services:
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "3000:3000"   # Grafana UI  ← open this in browser
+      - "127.0.0.1:3000:3000"   # Grafana UI (anonymous Admin: chỉ mở trên máy này, không ra LAN)
     depends_on:
       - prometheus
       - tempo

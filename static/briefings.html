@@ -75,6 +75,17 @@ async function api(path, opts = {}) {
   return body;
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+// Tải file bằng header thay vì ?token= (URL bị ghi vào access log và trace)
+async function download(id, fmt) {
+  const res = await fetch(`/api/approvals/${id}/file/${fmt}`, { headers: { 'X-Approval-Token': token } });
+  if (!res.ok) return alert('Không tải được file: ' + res.status);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = `briefing_${id}.${fmt}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 const md = (s) => DOMPurify.sanitize(marked.parse(s || ''));  // nội dung có phần lấy từ email/web: luôn sanitize
 
 async function startRun(source) {
@@ -120,7 +131,7 @@ async function show(id) {
   const a = await api('/api/approvals/' + id);
   const p = a.payload, rv = p.review, pending = a.status === 'pending';
   const files = Object.keys(p.files || {}).map((f) =>
-    `<a href="/api/approvals/${id}/file/${f}?token=${encodeURIComponent(token)}" style="color:#a5b4fc">${f.toUpperCase()}</a>`).join(' · ');
+    `<a href="#" onclick="download(${id}, '${esc(f)}'); return false;" style="color:#a5b4fc">${esc(f.toUpperCase())}</a>`).join(' · ');
   $('detail').innerHTML = `
     <h2>#${id} ${esc(a.company)} <span class="badge ${esc(a.status)}">${esc(a.status)}</span></h2>
     <p><b>Human Approval Agent:</b> <span class="${esc(rv.recommendation)}">${esc(rv.recommendation)}</span>. ${esc(rv.summary)}</p>

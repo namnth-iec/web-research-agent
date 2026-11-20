@@ -88,8 +88,9 @@ USER_DB: dict[str, dict] = {
     "sk-memory-agent": {"user_id": "memory_agent", "role": "agent", "scopes": ["memory:read", "memory:write"]},
     "sk-report-agent": {"user_id": "report_agent", "role": "agent", "scopes": ["report:write"]},
     "sk-approval-executor": {"user_id": "approval_executor", "role": "executor", "scopes": ["email:send", "kb:write"]},
+    # Chat không có memory:write: save_memory ghi vào cùng collection mà Memory Agent đọc để viết briefing.
     "sk-chat-user": {"user_id": "chat_user", "role": "user",
-                     "scopes": ["drive:read", "memory:read", "memory:write", "company:read", "web:read", "calendar:read"]},
+                     "scopes": ["drive:read", "memory:read", "company:read", "web:read", "calendar:read"]},
 }
 
 
@@ -157,7 +158,9 @@ class RateLimiter:
         return True
 
 
-rate_limiter = RateLimiter(max_calls=60, window_seconds=60)
+# Đếm theo user_id: mọi session chat dùng chung "chat_user", nên 60/phút hết ngay khi vài người hỏi cùng lúc.
+# Chặn agent chạy vòng vòng trong một câu hỏi đã có MAX_TURNS (agent.py).
+rate_limiter = RateLimiter(max_calls=300, window_seconds=60)
 
 
 # ============================================================
