@@ -180,10 +180,10 @@ Kiểm chứng ngày 20/11/2026 bằng docs chính thức; chưa chạy thử li
 - [x] `git status` không còn `.env`; `git log` có commit baseline
 - [x] `pytest` (LLM giả, không tốn tiền): `end_turn`, `tool_use`, `max_tokens`, vượt `MAX_TURNS`, fallback model (8 passed)
 - [x] Gọi thật 1 lần qua gateway: `claude-opus-5-5` + `fallbacks="default"` trả `end_turn` (~$0.005)
-- [ ] `docker compose up -d qdrant` rồi lệnh `/memory` trong CLI không lỗi
+- [x] `docker compose up -d qdrant` (v1.20.2) rồi lệnh `/memory` trong CLI không lỗi
 - [x] `max_tokens` → raise `AgentError`, không bị treo (test với LLM giả)
 - [x] `grep -rn "ALL_READ_FILE_TOOLS\|tools.read_file"` → 0 kết quả
-- [ ] Trên Grafana Explore, metric `agent_llm_calls` có label `agent`
+- [x] Prometheus có `agent_agent_llm_calls_total{agent="chat"}`, Tempo có trace `agent.run`. Tên metric thật có tiền tố `agent_agent_` và histogram có hậu tố `_milliseconds`; đã sửa query latency trong dashboard
 
 ### Anti-pattern guards
 Không đổi thứ tự 6 bước của Registry. Không thêm framework agent. Không dùng `tool_choice` ép buộc.

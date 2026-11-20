@@ -214,15 +214,15 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.50, sum(rate(agent_agent_llm_latency_ms_milliseconds_bucket[5m])) by (le))",
           "legendFormat": "P50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(agent_agent_llm_latency_ms_milliseconds_bucket[5m])) by (le))",
           "legendFormat": "P95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(agent_agent_llm_latency_ms_milliseconds_bucket[5m])) by (le))",
           "legendFormat": "P99"
         }
       ]
@@ -238,7 +238,7 @@
         "defaults": { "unit": "ms", "custom": { "lineWidth": 2 } }
       },
       "targets": [{
-        "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agent_agent_tool_latency_ms_bucket[5m])))",
+        "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agent_agent_tool_latency_ms_milliseconds_bucket[5m])))",
         "legendFormat": "{{tool}} P95"
       }]
     },
