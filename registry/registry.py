@@ -88,7 +88,8 @@ USER_DB: dict[str, dict] = {
     "sk-memory-agent": {"user_id": "memory_agent", "role": "agent", "scopes": ["memory:read", "memory:write"]},
     "sk-report-agent": {"user_id": "report_agent", "role": "agent", "scopes": ["report:write"]},
     "sk-approval-executor": {"user_id": "approval_executor", "role": "executor", "scopes": ["email:send", "kb:write"]},
-    "sk-chat-user": {"user_id": "chat_user", "role": "user", "scopes": ["memory:read", "company:read", "web:read"]},
+    "sk-chat-user": {"user_id": "chat_user", "role": "user",
+                     "scopes": ["drive:read", "memory:read", "memory:write", "company:read", "web:read", "calendar:read"]},
 }
 
 
