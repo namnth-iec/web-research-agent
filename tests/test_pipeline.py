@@ -103,6 +103,10 @@ def test_pipeline_end_to_end(env):
     assert "_(chưa xác minh)_" in p["markdown"]
     assert "sk-ant-" not in p["markdown"] and "[REDACTED]" in p["markdown"]
     assert any("abc@company.com" in f for f in p["flags"])
+    assert any("send_email" in f for f in p["flags"])  # regex cũng bắt được, không chỉ dựa vào Email Agent
+    # LLM giả khuyên approve, nhưng email có lệnh cho AI nên code hạ xuống needs_edit
+    assert p["review"]["recommendation"] == "needs_edit"
+    assert run["cost_usd"] > 0
     assert all(os.path.getsize(f) > 0 for f in p["files"].values()) and set(p["files"]) == {"md", "docx", "pdf"}
 
     # Chạy lại: email đã xử lý không chạy trùng

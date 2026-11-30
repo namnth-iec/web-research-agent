@@ -5,15 +5,19 @@ Gom về một chỗ: chọn model + fallback, span `llm.call`, metric token/cos
 `invoke` là hàm gọi API thật; test gán lại để giả lập model mà không tốn tiền (mẫu LlmGateway của Đôla).
 """
 
+import contextvars
 import json
-import re
+import threading
 import time
+from contextlib import contextmanager
+from datetime import date
 
 import anthropic
 from pydantic import ValidationError
 from opentelemetry import trace
 
 from config import (
+    DAILY_BUDGET_USD,
     LLM_EFFORT,
     LLM_FALLBACK_MODEL,
     LLM_MODEL,
@@ -27,6 +31,7 @@ from telemetry import (
     llm_input_tokens,
     llm_latency_ms,
     llm_output_tokens,
+    security_events,
     tracer,
 )
 
@@ -44,6 +49,48 @@ _DEFAULT_PRICE = PRICING["claude-opus-5-5"]
 _SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5-2"}
 
 MAX_TOKENS = 16000
+
+
+class BudgetExceeded(RuntimeError):
+    """Đã tiêu hết DAILY_BUDGET_USD hôm nay: chặn trước khi gọi LLM."""
+
+
+# Mỗi cost_meter() đang mở trong context hiện tại (agent.run, pipeline.run) cộng thêm chi phí của mọi lần gọi LLM.
+# Thread chạy bằng contextvars.copy_context() (orchestrator.submit) thấy cùng các meter đó.
+_meters: contextvars.ContextVar[tuple] = contextvars.ContextVar("llm_cost_meters", default=())
+_lock = threading.Lock()
+# shortcut: tổng chi tiêu trong ngày giữ trong RAM, khởi động lại app thì về 0; cần chặt hơn thì lưu vào app_db.
+_spend = {"day": date.today(), "usd": 0.0}
+
+
+@contextmanager
+def cost_meter():
+    """with cost_meter() as m: ... → m[0] là tổng USD đã gọi LLM bên trong khối with."""
+    meter = [0.0]
+    token = _meters.set(_meters.get() + (meter,))
+    try:
+        yield meter
+    finally:
+        _meters.reset(token)
+
+
+def _record_spend(cost: float):
+    with _lock:
+        for meter in _meters.get():
+            meter[0] += cost
+        if _spend["day"] != date.today():
+            _spend.update(day=date.today(), usd=0.0)
+        _spend["usd"] += cost
+
+
+def spent_today() -> float:
+    return _spend["usd"] if _spend["day"] == date.today() else 0.0
+
+
+def _check_budget(agent: str):
+    if DAILY_BUDGET_USD and spent_today() >= DAILY_BUDGET_USD:
+        security_events.add(1, {"source": agent, "rule": "daily_budget", "action": "blocked"})
+        raise BudgetExceeded(f"Đã dùng hết ngân sách LLM hôm nay (${DAILY_BUDGET_USD:.2f}), thử lại vào ngày mai")
 
 
 def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -127,6 +174,7 @@ class LLMGateway:
 
     def create(self, agent: str, **params):
         """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
+        _check_budget(agent)
         models = [LLM_MODEL] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
         for index, model in enumerate(models):
             t0 = time.perf_counter()
@@ -161,5 +209,6 @@ class LLMGateway:
                 llm_input_tokens.add(in_tok, attrs)
                 llm_output_tokens.add(out_tok, attrs)
                 llm_latency_ms.record(elapsed_ms, attrs)
-                llm_cost_usd.add(int(cost * 1_000_000), attrs)  # micro-USD, dashboard hiện chia 1e6 (Phase 5 đổi sang USD)
+                llm_cost_usd.add(cost, attrs)
+                _record_spend(cost)
                 return response

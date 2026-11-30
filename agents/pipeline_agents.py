@@ -20,6 +20,7 @@ from agents.schemas import (
 )
 from llm_gateway import LLMGateway
 from registry import ToolRegistry
+from security.guard import check_text
 from tools.calendar import ALL_CALENDAR_TOOLS
 from tools.company import ALL_COMPANY_TOOLS
 from tools.email import ALL_EMAIL_TOOLS
@@ -102,21 +103,23 @@ nothing, leave lists empty and explain in `notes`; never invent facts or URLs.
 _URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
 
 
-def web_research_agent(lead: EmailLead, domain: str, run_id: str, gateway: LLMGateway) -> tuple[WebFindings, set[str]]:
-    """Trả (findings, tập URL thật xuất hiện trong kết quả tool) để code kiểm tra nguồn."""
+def web_research_agent(lead: EmailLead, domain: str, run_id: str,
+                       gateway: LLMGateway) -> tuple[WebFindings, set[str], list[str]]:
+    """Trả (findings, tập URL thật trong kết quả tool để code kiểm tra nguồn, rule injection tìm thấy trong trang web)."""
     agent = Agent("web_research", WEB_SYSTEM, ALL_WEB_TOOLS, api_key=AGENT_KEYS["web_research"],
                   gateway=gateway, output_format=WebFindings)
     findings = agent.run(
         f"Company: {lead.company_name}\nEmail domain: {domain or '(free mail)'}\n"
         f"Today: {date.today().isoformat()}\nWhat they want from us: {lead.intent}"
     )
-    urls = set()
+    urls, pages = set(), []
     for message in agent.conversation_history:
         if message["role"] == "user" and isinstance(message["content"], list):
             for block in message["content"]:
                 if block.get("type") == "tool_result" and not block.get("is_error"):
                     urls.update(_URL.findall(block["content"]))
-    return findings, urls
+                    pages.append(block["content"])
+    return findings, urls, check_text("\n".join(pages), "web").rules
 
 
 # ── 3. Company Info Agent ────────────────────────────────────────────────────

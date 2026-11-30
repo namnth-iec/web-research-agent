@@ -3,6 +3,9 @@ import os
 
 # Test không gửi telemetry ra collector (load_dotenv không ghi đè biến đã có).
 os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = ""
+# Không gọi LLM classifier thật và không để chi phí giả của test này chặn test khác.
+os.environ["SECURITY_LLM_CLASSIFIER"] = "false"
+os.environ["DAILY_BUDGET_USD"] = "0"
 
 
 def pytest_sessionfinish(session, exitstatus):

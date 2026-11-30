@@ -7,6 +7,7 @@ Email → lọc khách mới → (Web Research ‖ Company Info ‖ Calendar) �
 import contextvars
 import json
 import re
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -16,13 +17,13 @@ from opentelemetry import trace
 
 from agents import pipeline_agents as A
 from agents.briefing import check_sources, render_markdown
-from config import BRIEFING_RECIPIENT, PIPELINE_WORKERS
-from llm_gateway import LLMGateway
+from config import BRIEFING_RECIPIENT, LLM_MODEL, PIPELINE_WORKERS
+from llm_gateway import LLMGateway, cost_meter
 from registry import ToolRegistry
-from security.guard import redact_secrets
+from security.guard import INSTRUCTION_RULES, check_text, sanitize_output
 from services import app_db
 from services.email_service import mark_processed
-from telemetry import tracer
+from telemetry import agent_info, agent_requests, approval_counter, pipeline_cost_usd, pipeline_duration_ms, pipeline_runs, tracer
 from tools.email import EXECUTOR_EMAIL_TOOLS
 from tools.memory import EXECUTOR_KB_TOOLS
 from tools.report import export_report_tool
@@ -34,6 +35,14 @@ EXECUTOR_KEY = "sk-approval-executor"
 EXECUTOR_REGISTRY = ToolRegistry()
 for _tool in EXECUTOR_EMAIL_TOOLS + EXECUTOR_KB_TOOLS + [export_report_tool]:
     EXECUTOR_REGISTRY.register(_tool)
+
+# Panel "Các agents đang có" trên Grafana: 7 agent của spec + chat + bộ phân loại của Security Harness.
+AGENT_NAMES = ["email", "web_research", "company_info", "calendar", "memory", "report", "human_approval",
+               "chat", "security"]
+for _name in AGENT_NAMES:
+    agent_info.add(1, {"agent": _name, "model": LLM_MODEL})
+    for _status in ("ok", "error"):  # series có sẵn từ 0: Grafana hiện "0 lỗi" thay vì trống
+        agent_requests.add(0, {"agent": _name, "status": _status})
 
 
 def submit(pool: ThreadPoolExecutor, fn, *args):
@@ -85,6 +94,10 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
     """Một email → một approval item (hoặc bỏ qua có lý do)."""
     with tracer.start_as_current_span("pipeline.email") as span:
         span.set_attribute("email.from_domain", email["from_domain"])
+        # Prompt filter bằng code (regex): email/file chỉ gắn cờ, vẫn chạy tiếp vì nội dung đã bọc <untrusted_content>.
+        injection = {src: check_text(text, src).rules for src, text in
+                     [("email", email["subject"] + "\n" + email["body"]),
+                      ("attachment", "\n".join(email.get("attachment_texts", {}).values()))]}
         lead = A.email_agent(email, gateway)
         span.set_attribute("lead.company", lead.company_name)
         if not lead.is_business_lead:
@@ -101,26 +114,36 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             web_f = submit(pool, A.web_research_agent, lead, domain, run_id, gateway)
             company_f = submit(pool, A.company_info_agent, crm, gateway)
             meeting_f = submit(pool, A.calendar_agent, lead, domain, run_id, gateway)
-            web, fetched_urls = web_f.result()
+            web, fetched_urls, injection["web"] = web_f.result()
             company, meeting = company_f.result(), meeting_f.result()
 
         memory = A.memory_agent(lead, web, company, run_id, gateway)
         briefing = A.report_agent(lead, email, web, company, meeting, memory, gateway)
         removed = check_sources(briefing, fetched_urls)
         markdown, sources = render_markdown(briefing, lead, email, domain)
-        markdown, secrets = redact_secrets(markdown)
+        markdown, secrets = sanitize_output(markdown)
 
         exported = A.call_tool("report", "export_report",
                                {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(domain or lead.company_name)}"}, run_id)
         files = exported.get("result", {}).get("files", {})
 
         flags = [f"Email chứa câu ra lệnh cho AI: {s}" for s in lead.suspicious_instructions]
-        flags += [f"Đã che secret trong briefing: {s}" for s in secrets]
+        flags += [f"Bộ lọc injection phát hiện trong {src}: {', '.join(rules)}" for src, rules in injection.items() if rules]
+        flags += [f"Đã che secret / gỡ ảnh markdown trong briefing: {s}" for s in secrets]
+        if not domain:
+            flags.append("Email từ hộp thư miễn phí: không xác minh được công ty qua domain, thông tin web có thể "
+                         "là công ty khác trùng tên")
         if removed:
             flags.append(f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật")
         if "error" in exported:
             flags.append(f"Xuất file lỗi: {exported['error'][:150]}")
         review = A.approval_agent(markdown, flags, gateway)
+        # Code giữ luật: có câu ra lệnh cho AI thì người duyệt phải đọc kỹ, LLM không được khuyên approve thẳng.
+        instruction_hits = lead.suspicious_instructions or any(set(r) & INSTRUCTION_RULES for r in injection.values())
+        if instruction_hits and review.recommendation == "approve":
+            review.recommendation = "needs_edit"
+            review.issues.append("Nội dung đầu vào có câu ra lệnh cho AI (prompt injection): kiểm tra briefing "
+                                 "không chép lại lệnh hay thông tin do người gửi cài vào.")
 
         approval_id = app_db.create_approval(run_id, briefing.company_name, domain, {
             "message_id": email["message_id"],
@@ -137,7 +160,9 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             "flags": flags,
             "review": review.model_dump(),
             "web_notes": web.notes,
+            "injection_rules": injection,
         })
+        approval_counter.add(1, {"status": "pending"})
         return {"status": "pending_approval", "company": briefing.company_name, "approval_id": approval_id,
                 "recommendation": review.recommendation}
 
@@ -147,10 +172,11 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
     """emails=None: đọc IMAP. force=True: xử lý lại cả email đã xử lý (eval/demo)."""
     run_id = run_id or uuid.uuid4().hex
     gateway = gateway or LLMGateway()
-    started = datetime.now()
-    with tracer.start_as_current_span("pipeline.run") as span:
+    started, t0 = datetime.now(), time.perf_counter()
+    with cost_meter() as cost, tracer.start_as_current_span("pipeline.run") as span:
         span.set_attribute("pipeline.run_id", run_id)
         span.set_attribute("pipeline.trigger", trigger)
+        span.set_attribute("prompt.version", A.PROMPT_VERSION)
         app_db.create_run(run_id, trigger, format(span.get_span_context().trace_id, "032x"))
         outcomes = []
         try:
@@ -188,8 +214,14 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
             status = "failed"
 
         summary = {"emails": len(emails or []), "outcomes": outcomes,
-                   "duration_s": round((datetime.now() - started).total_seconds(), 1)}
+                   "duration_s": round((datetime.now() - started).total_seconds(), 1),
+                   "cost_usd": round(cost[0], 4)}
         span.set_attribute("pipeline.status", status)
+        span.set_attribute("pipeline.cost_usd", round(cost[0], 6))
+        # trigger chỉ có vài giá trị (api:inbox, api:samples, schedule) nên dùng làm label được
+        pipeline_runs.add(1, {"status": status, "trigger": trigger})
+        pipeline_duration_ms.record((time.perf_counter() - t0) * 1000, {"trigger": trigger})
+        pipeline_cost_usd.record(cost[0], {"trigger": trigger})
         app_db.finish_run(run_id, status, summary)
         return {"run_id": run_id, "status": status, **summary}
 
@@ -209,10 +241,11 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
         span.set_attribute("approval.decision", decision)
         if decision != "approve":
             app_db.finish_approval(approval_id, "rejected", note, payload, {"action": "rejected"})
+            approval_counter.add(1, {"status": "rejected"})
             return {"status": "rejected"}
 
         if edited_markdown and edited_markdown != payload["markdown"]:
-            payload["markdown"], secrets = redact_secrets(edited_markdown)
+            payload["markdown"], secrets = sanitize_output(edited_markdown)
             result["edited"] = True
             out = EXECUTOR_REGISTRY.call("export_report", {"markdown": payload["markdown"],
                                                            "name": f"{item['run_id'][:8]}_{approval_id}_edited"},
@@ -236,4 +269,5 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
         failed = [k for k, v in result.items() if isinstance(v, dict) and "error" in v]
         status = "approved_with_errors" if failed else "approved"
         app_db.finish_approval(approval_id, status, note, payload, result)
+        approval_counter.add(1, {"status": status})
         return {"status": status, "result": result}

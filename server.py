@@ -12,16 +12,36 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
-from agent import Agent, build_chat_agent
-from config import APPROVAL_TOKEN, SCHEDULE_HOUR, SCHEDULER_ENABLED
+from agent import Agent, build_chat_agent, guarded_chat
+from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED
+from llm_gateway import BudgetExceeded
 from orchestrator import decide, load_sample_emails, run_pipeline
+from registry.registry import RateLimiter
 from services import app_db
+from telemetry import security_events
+
+# Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
+chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
+run_limiter = RateLimiter(max_calls=RUN_RATE_PER_MIN, window_seconds=60)
+
+
+def client_ip(request: Request) -> str:
+    # Qua Cloudflare tunnel mọi request đến từ cloudflared (localhost); IP thật nằm trong CF-Connecting-IP.
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
+
+
+def check_rate(limiter: RateLimiter, key: str, source: str):
+    try:
+        limiter.check(key)
+    except RuntimeError:
+        security_events.add(1, {"source": source, "rule": "rate_limit", "action": "blocked"})
+        raise HTTPException(429, "Quá nhiều yêu cầu, thử lại sau 1 phút")
 
 
 @asynccontextmanager
@@ -65,24 +85,31 @@ class ClearRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     tools_used: list[str] = []
+    blocked: bool = False
 
 
 # ---- API Endpoints ----
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
+    check_rate(chat_limiter, client_ip(request), "chat")
     try:
         agent = get_agent(req.session_id)
-        response = agent.run(req.message)
+        response, verdict = guarded_chat(agent, req.message)
+        if verdict.blocked:
+            return ChatResponse(response=response, blocked=True)
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
         return ChatResponse(response=response, tools_used=tools_used)
+    except BudgetExceeded as e:
+        return JSONResponse(status_code=429, content={"response": str(e), "tools_used": []})
     except Exception as e:
+        # Không trả nguyên exception: message lỗi của SDK/HTTP có thể chứa URL, header hay dữ liệu nội bộ.
         traceback.print_exc()
         return JSONResponse(
             status_code=500,
-            content={"response": f"Error: {e}", "tools_used": []},
+            content={"response": f"Lỗi hệ thống ({type(e).__name__}), vui lòng thử lại.", "tools_used": []},
         )
 
 
@@ -134,6 +161,7 @@ class DecisionRequest(BaseModel):
 
 @app.post("/api/run", dependencies=[Depends(require_token)])
 def start_run(req: RunRequest):
+    check_rate(run_limiter, "pipeline", "run")
     if req.source not in ("inbox", "samples"):
         raise HTTPException(400, "source phải là inbox hoặc samples")
     run_id = uuid.uuid4().hex

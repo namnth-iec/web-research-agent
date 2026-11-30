@@ -54,3 +54,12 @@ BRIEFING_RECIPIENT = os.getenv("BRIEFING_RECIPIENT", "") or GMAIL_ADDRESS
 SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() == "true"
 SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "8"))
 PIPELINE_WORKERS = int(os.getenv("PIPELINE_WORKERS", "3"))
+
+# Phase 4 security
+# Trần chi phí LLM mỗi ngày (USD), vượt thì chặn trước khi gọi LLM; 0 = không giới hạn
+DAILY_BUDGET_USD = float(os.getenv("DAILY_BUDGET_USD", "5") or 0)
+# Số câu chat / phút cho mỗi IP và số lần chạy pipeline / phút (cả hệ thống)
+CHAT_RATE_PER_MIN = int(os.getenv("CHAT_RATE_PER_MIN", "10"))
+RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "3"))
+# Thêm LLM classifier sau regex cho câu chat (tốn 1 lần gọi LLM mỗi câu); false = chỉ regex
+SECURITY_LLM_CLASSIFIER = os.getenv("SECURITY_LLM_CLASSIFIER", "true").lower() == "true"
