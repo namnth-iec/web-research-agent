@@ -253,7 +253,7 @@
 
 <!-- Input -->
 <div class="input-area">
-    <textarea id="input" placeholder="Type a message..." rows="1"
+    <textarea id="input" placeholder="Type a message..." rows="1" maxlength="4000"
         onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage()}"
         oninput="autoResize(this)"></textarea>
     <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>

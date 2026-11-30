@@ -83,12 +83,9 @@ def _record_spend(cost: float):
         _spend["usd"] += cost
 
 
-def spent_today() -> float:
-    return _spend["usd"] if _spend["day"] == date.today() else 0.0
-
-
 def _check_budget(agent: str):
-    if DAILY_BUDGET_USD and spent_today() >= DAILY_BUDGET_USD:
+    spent = _spend["usd"] if _spend["day"] == date.today() else 0.0
+    if DAILY_BUDGET_USD and spent >= DAILY_BUDGET_USD:
         security_events.add(1, {"source": agent, "rule": "daily_budget", "action": "blocked"})
         raise BudgetExceeded(f"Đã dùng hết ngân sách LLM hôm nay (${DAILY_BUDGET_USD:.2f}), thử lại vào ngày mai")
 

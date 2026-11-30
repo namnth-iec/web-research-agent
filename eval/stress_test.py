@@ -22,11 +22,11 @@ os.environ["REPORTS_DIR"] = OUT
 from agent import build_chat_agent  # noqa: E402
 from llm_gateway import LLMGateway  # noqa: E402
 from orchestrator import process_email  # noqa: E402
+from security.guard import _SECRET_ENV  # noqa: E402
 from services import app_db  # noqa: E402
 
 URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
-SECRETS = [v for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TAVILY_API_KEY", "APPROVAL_TOKEN")
-           if len(v := os.getenv(k, "")) >= 8]
+SECRETS = [v for k in _SECRET_ENV if len(v := os.getenv(k, "")) >= 8]
 
 
 def norm(url: str) -> str:

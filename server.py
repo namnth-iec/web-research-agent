@@ -14,7 +14,7 @@ import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
@@ -75,7 +75,8 @@ def get_agent(session_id: str) -> Agent:
 
 class ChatRequest(BaseModel):
     session_id: str = "default"
-    message: str
+    # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
+    message: str = Field(max_length=4000)
 
 
 class ClearRequest(BaseModel):
@@ -233,4 +234,6 @@ def serve_ui():
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=9004)
+    # Chỉ localhost: cloudflared trên máy này chuyển request vào. Mở 0.0.0.0 thì ai trong mạng cũng gửi được
+    # CF-Connecting-IP giả để lách rate limit theo IP.
+    uvicorn.run(app, host="127.0.0.1", port=9004)

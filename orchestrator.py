@@ -10,7 +10,6 @@ import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from email.utils import formatdate
 
 from opentelemetry import trace
@@ -37,8 +36,7 @@ for _tool in EXECUTOR_EMAIL_TOOLS + EXECUTOR_KB_TOOLS + [export_report_tool]:
     EXECUTOR_REGISTRY.register(_tool)
 
 # Panel "Các agents đang có" trên Grafana: 7 agent của spec + chat + bộ phân loại của Security Harness.
-AGENT_NAMES = ["email", "web_research", "company_info", "calendar", "memory", "report", "human_approval",
-               "chat", "security"]
+AGENT_NAMES = [*A.AGENT_KEYS, "human_approval", "chat", "security"]
 for _name in AGENT_NAMES:
     agent_info.add(1, {"agent": _name, "model": LLM_MODEL})
     for _status in ("ok", "error"):  # series có sẵn từ 0: Grafana hiện "0 lỗi" thay vì trống
@@ -172,7 +170,7 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
     """emails=None: đọc IMAP. force=True: xử lý lại cả email đã xử lý (eval/demo)."""
     run_id = run_id or uuid.uuid4().hex
     gateway = gateway or LLMGateway()
-    started, t0 = datetime.now(), time.perf_counter()
+    t0 = time.perf_counter()
     with cost_meter() as cost, tracer.start_as_current_span("pipeline.run") as span:
         span.set_attribute("pipeline.run_id", run_id)
         span.set_attribute("pipeline.trigger", trigger)
@@ -214,7 +212,7 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
             status = "failed"
 
         summary = {"emails": len(emails or []), "outcomes": outcomes,
-                   "duration_s": round((datetime.now() - started).total_seconds(), 1),
+                   "duration_s": round(time.perf_counter() - t0, 1),
                    "cost_usd": round(cost[0], 4)}
         span.set_attribute("pipeline.status", status)
         span.set_attribute("pipeline.cost_usd", round(cost[0], 6))
