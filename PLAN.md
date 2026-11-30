@@ -412,6 +412,7 @@ LLM-judge không chấm bằng chính câu trả lời mà không có nguồn. K
 
 ### Việc cần làm
 1. `Dockerfile` cho app; thêm service `app` (9004) vào compose, mount `.env`, `credentials.json` (read-only) và `data/`, `reports/` làm volume.
+   - `server.py` đang nghe `127.0.0.1` (chống giả `CF-Connecting-IP`). Trong container phải chạy `uvicorn server:app --host 0.0.0.0 --port 9004` và **không** publish 9004 ra ngoài (chỉ cloudflared trong cùng network gọi vào)
 2. **Hardening trước khi public:**
    - Grafana: `GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer` (hiện đang là **Admin**), bật form đăng nhập cho admin
    - Endpoint approval bắt buộc `X-Approval-Token`
