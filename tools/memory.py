@@ -172,5 +172,4 @@ remember_facts_tool = ToolDefinition(
 )
 
 
-ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool, recall_memories_tool]
-EXECUTOR_KB_TOOLS = [save_to_kb_tool, remember_facts_tool]
+ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool, recall_memories_tool, save_to_kb_tool, remember_facts_tool]

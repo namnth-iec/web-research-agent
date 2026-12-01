@@ -1,10 +1,18 @@
 """Code giữ luật cho briefing: kiểm tra nguồn (xóa URL bịa) và render Markdown theo template cố định."""
 
+import re
 from datetime import date
 
 from agents.schemas import Briefing, EmailLead
 
 INTERNAL_SOURCES = {"crm": "CRM nội bộ", "calendar": "Google Calendar", "email": "Email của khách", "kb": "Knowledge Base"}
+
+
+_URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
+
+
+def urls_in(text: str) -> set[str]:
+    return set(_URL.findall(text))
 
 
 def _norm(url: str) -> str:

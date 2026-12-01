@@ -18,13 +18,16 @@ from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
-from agent import Agent, build_chat_agent, guarded_chat
-from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED
+from agent import Agent
+from agents.chat import build_chat_agent, guarded_chat
+from approvals import decide
+from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, LLM_MODEL, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED
 from llm_gateway import BudgetExceeded
-from orchestrator import decide, load_sample_emails, run_pipeline
+from orchestrator import load_sample_emails, run_pipeline
+from registry import AGENTS
 from registry.registry import RateLimiter
 from services import app_db
-from telemetry import security_events
+from telemetry import agent_info, agent_requests, security_events
 
 # Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
 chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
@@ -46,6 +49,11 @@ def check_rate(limiter: RateLimiter, key: str, source: str):
 
 @asynccontextmanager
 async def lifespan(app):
+    # Panel "Agents" trên Grafana; series request có sẵn từ 0 để hiện "0 lỗi" thay vì trống.
+    for name in AGENTS:
+        agent_info.add(1, {"agent": name, "model": LLM_MODEL})
+        for status in ("ok", "error"):
+            agent_requests.add(0, {"agent": name, "status": status})
     # Chạy 1 worker uvicorn: nhiều worker sẽ có nhiều scheduler chạy trùng.
     scheduler = BackgroundScheduler(timezone="Asia/Ho_Chi_Minh")
     if SCHEDULER_ENABLED:

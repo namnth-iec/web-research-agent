@@ -4,7 +4,7 @@ CLI Interface - Interactive chat with the Agent.
 
 import json
 import sys
-from agent import build_chat_agent
+from agents.chat import build_chat_agent
 
 
 def print_help():

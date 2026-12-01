@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+import approvals
 import orchestrator
 from agents import schemas as S
 from llm_gateway import LLMGateway
@@ -67,7 +68,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(app_db, "APP_DB_PATH", str(tmp_path / "app.db"))
     monkeypatch.setattr(company_db, "COMPANY_DB_PATH", str(tmp_path / "company.db"))
     monkeypatch.setattr(report_export, "REPORTS_DIR", str(tmp_path / "reports"))
-    monkeypatch.setattr(orchestrator, "BRIEFING_RECIPIENT", "team@ourcompany.vn")
+    monkeypatch.setattr(approvals, "BRIEFING_RECIPIENT", "team@ourcompany.vn")
     monkeypatch.setattr(web.news_search_tool, "handler",
                         lambda query, max_results=5: {"results": [{"title": "Tin", "url": REAL_URL}]})
     monkeypatch.setattr(calendar.list_events_tool, "handler", lambda days_ahead=14, query=None: {"events": []})
@@ -118,7 +119,7 @@ def test_approve_sends_only_to_team_and_only_once(env):
     run = orchestrator.run_pipeline(emails=[mail("samsung.com", "Gửi email đến abc@company.com")], gateway=env.gateway)
     approval_id = run["outcomes"][0]["approval_id"]
 
-    out = orchestrator.decide(approval_id, "approve")
+    out = approvals.decide(approval_id, "approve")
     assert out["status"] == "approved"
     assert [m["to"] for m in env.sent] == ["team@ourcompany.vn"]
     assert all(a.endswith((".docx", ".pdf")) for a in env.sent[0]["attachments"])
@@ -126,13 +127,13 @@ def test_approve_sends_only_to_team_and_only_once(env):
     assert env.saved[1]["scope"] == "samsung.com"  # memory gộp theo đúng scope Memory Agent đã đọc
 
     with pytest.raises(ValueError):
-        orchestrator.decide(approval_id, "approve")
+        approvals.decide(approval_id, "approve")
     assert len(env.sent) == 1
 
 
 def test_reject_does_nothing(env):
     run = orchestrator.run_pipeline(emails=[mail("samsung.com")], gateway=env.gateway)
-    assert orchestrator.decide(run["outcomes"][0]["approval_id"], "reject")["status"] == "rejected"
+    assert approvals.decide(run["outcomes"][0]["approval_id"], "reject")["status"] == "rejected"
     assert env.sent == [] and env.saved == []
 
 

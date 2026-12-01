@@ -43,7 +43,7 @@ def make_agent(*responses):
 
     gateway = LLMGateway()
     gateway.invoke = fake_invoke
-    return Agent("test", "sys", [ECHO], api_key="sk-admin-001", gateway=gateway), calls
+    return Agent("memory", "sys", [ECHO], gateway=gateway), calls
 
 
 @pytest.fixture(autouse=True)
@@ -164,7 +164,7 @@ def test_prompt_json_retries_once_on_wrong_schema(monkeypatch):
 
 def test_prompt_json_gives_up_after_retry(monkeypatch):
     client = _FakeClient("không phải json", "vẫn không")
-    agent = Agent("t", "sys", [], api_key="", gateway=_prompt_gateway(monkeypatch, client), output_format=_Lead)
+    agent = Agent("t", "sys", [], gateway=_prompt_gateway(monkeypatch, client), output_format=_Lead)
     with pytest.raises(AgentError, match="JSON"):
         agent.run("hi")
 

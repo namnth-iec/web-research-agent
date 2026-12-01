@@ -73,9 +73,9 @@ if OTLP_ENDPOINT:
 _DURATION_BUCKETS = [250, 500, 1000, 2500, 5000, 10000, 20000, 30000, 60000, 90000, 120000, 180000, 300000, 600000]
 _COST_BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]
 _views = [View(instrument_name=name, aggregation=ExplicitBucketHistogramAggregation(buckets))
-          for name, buckets in [("agent.request.duration_ms", _DURATION_BUCKETS), ("pipeline.duration_ms", _DURATION_BUCKETS),
-                                ("agent.llm.latency_ms", _DURATION_BUCKETS),
-                                ("agent.request.cost_usd", _COST_BUCKETS), ("pipeline.cost_usd", _COST_BUCKETS)]]
+          for name, buckets in [("request.duration", _DURATION_BUCKETS), ("pipeline.duration", _DURATION_BUCKETS),
+                                ("llm.latency", _DURATION_BUCKETS),
+                                ("request.cost_usd", _COST_BUCKETS), ("pipeline.cost_usd", _COST_BUCKETS)]]
 _meter_provider = MeterProvider(resource=resource, metric_readers=_metric_readers, views=_views)
 metrics.set_meter_provider(_meter_provider)
 meter: metrics.Meter = metrics.get_meter(SERVICE_NAME)
@@ -84,17 +84,17 @@ meter: metrics.Meter = metrics.get_meter(SERVICE_NAME)
 
 # Agent: một request = một lần agent.run() (chat, hoặc một agent trong pipeline)
 agent_requests = meter.create_counter(
-    "agent.requests", description="agent.run() theo agent và status (ok|error)"
+    "requests", description="agent.run() theo agent và status (ok|error)"
 )
 agent_request_duration_ms = meter.create_histogram(
-    "agent.request.duration_ms", unit="ms", description="Thời gian một agent.run()"
+    "request.duration", unit="ms", description="Thời gian một agent.run()"
 )
 agent_request_cost_usd = meter.create_histogram(
-    "agent.request.cost_usd", description="Chi phí LLM (USD) của một agent.run()"
+    "request.cost_usd", description="Chi phí LLM (USD) của một agent.run()"
 )
 # Panel "Các agents đang có": mỗi agent đăng ký = 1
 agent_info = meter.create_up_down_counter(
-    "agent.info", description="Agent đã đăng ký (giá trị 1), label agent + model"
+    "info", description="Agent đã đăng ký (giá trị 1), label agent + model"
 )
 
 # Pipeline briefing (một run = nhiều email, mỗi email qua 7 agent)
@@ -102,7 +102,7 @@ pipeline_runs = meter.create_counter(
     "pipeline.runs", description="Pipeline run theo status và trigger"
 )
 pipeline_duration_ms = meter.create_histogram(
-    "pipeline.duration_ms", unit="ms", description="Thời gian một pipeline run"
+    "pipeline.duration", unit="ms", description="Thời gian một pipeline run"
 )
 pipeline_cost_usd = meter.create_histogram(
     "pipeline.cost_usd", description="Chi phí LLM (USD) của một pipeline run"
@@ -118,30 +118,30 @@ approval_counter = meter.create_counter(
 
 # LLM
 llm_call_counter = meter.create_counter(
-    "agent.llm.calls", description="Total LLM API calls"
+    "llm.calls", description="Total LLM API calls"
 )
 llm_input_tokens = meter.create_counter(
-    "agent.llm.input_tokens", description="Cumulative input tokens sent to LLM"
+    "llm.input_tokens", description="Cumulative input tokens sent to LLM"
 )
 llm_output_tokens = meter.create_counter(
-    "agent.llm.output_tokens", description="Cumulative output tokens from LLM"
+    "llm.output_tokens", description="Cumulative output tokens from LLM"
 )
 llm_latency_ms = meter.create_histogram(
-    "agent.llm.latency_ms", unit="ms", description="LLM call round-trip latency"
+    "llm.latency", unit="ms", description="LLM call round-trip latency"
 )
 llm_cost_usd = meter.create_counter(
-    "agent.llm.cost_usd", description="Chi phí LLM ước tính (USD)"
+    "llm.cost_usd", description="Chi phí LLM ước tính (USD)"
 )
 
 # Tool
 tool_call_counter = meter.create_counter(
-    "agent.tool.calls", description="Total tool invocations"
+    "tool.calls", description="Total tool invocations"
 )
 tool_error_counter = meter.create_counter(
-    "agent.tool.errors", description="Total tool invocation errors"
+    "tool.errors", description="Total tool invocation errors"
 )
 tool_latency_ms = meter.create_histogram(
-    "agent.tool.latency_ms", unit="ms", description="Tool execution latency"
+    "tool.latency", unit="ms", description="Tool execution latency"
 )
 
 # ── Convenience helpers ───────────────────────────────────────────────────────

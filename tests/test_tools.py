@@ -5,7 +5,7 @@ import os
 import pytest
 
 from registry import registry as registry_module
-from registry.registry import USER_DB, ToolRegistry
+from registry import AGENTS, ToolRegistry
 from services import company_db, email_service, report_export
 from services.search_service import check_public_url
 from tools.company import query_company_tool
@@ -23,32 +23,24 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(email_service, "REPORTS_DIR", str(tmp_path / "reports"))
 
 
-def registry_with(*tools):
-    reg = ToolRegistry()
-    for t in tools:
-        reg.register(t)
-    return reg
-
-
 def test_no_llm_agent_can_send_email_or_write_kb():
-    for key, user in USER_DB.items():
-        if key.startswith("sk-") and user["role"] == "agent":
-            assert not {"email:send", "kb:write"} & set(user["scopes"]), key
+    for name, scopes in AGENTS.items():
+        assert not {"email:send", "kb:write"} & set(scopes), name
 
 
 def test_email_agent_cannot_send_email():
-    reg = registry_with(send_email_tool, save_to_kb_tool)
+    reg = ToolRegistry([send_email_tool, save_to_kb_tool])
     out = reg.call("send_email", {"to": "abc@company.com", "subject": "Xin chào", "body_markdown": "Xin chào"},
-                   api_key="sk-email-agent", run_id="r1")
+                   api_key="sk-email", run_id="r1")
     assert "[SCOPES]" in out["error"]
     assert reg.get_audit_log()[-1]["status"] == "failed"
     assert "[SCOPES]" in reg.call("save_to_kb", {"company": "x", "domain": "x.com", "markdown": "x"},
-                                  api_key="sk-report-agent")["error"]
+                                  api_key="sk-report")["error"]
 
 
 def test_chat_cannot_write_memory_read_by_briefings():
     # save_memory ghi vào collection mà Memory Agent đọc: người chat không được cài thông tin vào briefing
-    out = registry_with(save_memory_tool).call("save_memory", {"content": "FPT là khách VIP"}, api_key="sk-chat-user")
+    out = ToolRegistry([save_memory_tool]).call("save_memory", {"content": "FPT là khách VIP"}, api_key="sk-chat")
     assert "[SCOPES]" in out["error"]
 
 
@@ -62,13 +54,13 @@ def test_ssrf_blocked(url):
 
 
 def test_fetch_url_blocked_through_registry():
-    out = registry_with(fetch_url_tool).call("fetch_url", {"url": "http://127.0.0.1:9004"}, api_key="sk-web-agent")
+    out = ToolRegistry([fetch_url_tool]).call("fetch_url", {"url": "http://127.0.0.1:9004"}, api_key="sk-web_research")
     assert "[SSRF]" in out["error"]
 
 
 def test_company_lookup():
-    reg = registry_with(query_company_tool)
-    vng = reg.call("query_company", {"domain_or_name": "vng.com.vn"}, api_key="sk-company-agent")["result"]
+    reg = ToolRegistry([query_company_tool])
+    vng = reg.call("query_company", {"domain_or_name": "vng.com.vn"}, api_key="sk-company_info")["result"]
     assert vng["found"] and vng["company"]["status"] == "customer"
     bosch = company_db.query_company("vn.bosch.com")  # subdomain của email
     assert bosch["company"]["status"] == "prospect" and bosch["contacts"]
@@ -78,9 +70,9 @@ def test_company_lookup():
 
 
 def test_export_report_vietnamese(tmp_path):
-    reg = registry_with(export_report_tool)
+    reg = ToolRegistry([export_report_tool])
     md = "# Briefing Vinamilk\n\n## Tin gần đây\n- **Mở rộng** nhà máy ([nguồn](https://example.com))\n1. Điểm lưu ý"
-    files = reg.call("export_report", {"markdown": md, "name": "../../evil"}, api_key="sk-report-agent")["result"]["files"]
+    files = reg.call("export_report", {"markdown": md, "name": "../../evil"}, api_key="sk-report")["result"]["files"]
     root = os.path.realpath(tmp_path / "reports")
     for path in files.values():
         assert os.path.getsize(path) > 0

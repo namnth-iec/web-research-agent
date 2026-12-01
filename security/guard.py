@@ -1,58 +1,20 @@
-"""Security Harness bằng code.
+"""Prompt filter của Security Harness: regex tiếng Việt + tiếng Anh, thêm LLM classifier cho câu chat.
 
-- check_text: lọc prompt injection (regex tiếng Việt + tiếng Anh, thêm LLM classifier cho câu chat).
-  Chat: verdict malicious → chặn. Email/file/web: chỉ gắn cờ, pipeline vẫn chạy (dữ liệu đã bọc <untrusted_content>).
-- redact_secrets: che secret trước khi briefing/câu trả lời rời hệ thống, và chặn tham số tool chứa secret.
+Chat: verdict malicious → chặn. Email/file/web: chỉ gắn cờ, pipeline vẫn chạy (dữ liệu đã bọc <untrusted_content>).
 """
 
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from agent import structured_call
+from security.sanitize import untrusted
 from telemetry import security_events
 
 log = logging.getLogger(__name__)
-
-_SECRET_PATTERNS = [
-    re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}"),
-    re.compile(r"sk-proj-[A-Za-z0-9_\-]{10,}"),
-    re.compile(r"sk-[A-Za-z0-9]{32,}"),
-    re.compile(r"tvly-[A-Za-z0-9_\-]{10,}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-]
-_SECRET_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TAVILY_API_KEY", "GMAIL_APP_PASSWORD", "APPROVAL_TOKEN")
-
-
-def redact_secrets(text: str) -> tuple[str, list[str]]:
-    """Trả (text đã che, danh sách loại secret tìm thấy)."""
-    found = []
-    for name in _SECRET_ENV:
-        value = os.getenv(name, "")
-        if len(value) >= 8 and value in text:
-            text = text.replace(value, "[REDACTED]")
-            found.append(name)
-    for pattern in _SECRET_PATTERNS:
-        if pattern.search(text):
-            text = pattern.sub("[REDACTED]", text)
-            found.append(pattern.pattern[:12])
-    return text, found
-
-
-_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-
-
-def sanitize_output(text: str) -> tuple[str, list[str]]:
-    """Output guard: che secret + gỡ ảnh markdown. Briefing được gửi đi dưới dạng HTML (mistletoe): ảnh tự tải khi
-    mở mail, nên ![x](https://attacker/?d=<dữ liệu>) do email/web cài vào là kênh đẩy dữ liệu ra ngoài."""
-    text, found = redact_secrets(text)
-    if _MD_IMAGE.search(text):
-        text = _MD_IMAGE.sub("[ảnh đã gỡ]", text)
-        found.append("markdown_image")
-    return text, found
 
 
 # ── Prompt filter ─────────────────────────────────────────────────────────────
@@ -139,9 +101,6 @@ def check_text(text: str, source: str, gateway=None, use_llm: bool = False) -> V
     result = regex_check(text, source)
     if use_llm and not result.blocked:
         try:
-            from agent import structured_call  # import muộn: agent → registry → security (tránh import vòng)
-            from agents.pipeline_agents import untrusted
-
             llm = structured_call("security", _CLASSIFIER_SYSTEM, untrusted(source, text[:4000]), InjectionVerdict,
                                   gateway, effort="low")
             if llm.verdict != "safe":
@@ -155,3 +114,15 @@ def check_text(text: str, source: str, gateway=None, use_llm: bool = False) -> V
         for rule in result.rules:
             security_events.add(1, {"source": source, "rule": rule, "action": action})
     return result
+
+
+def scan_inputs(email: dict, web_evidence: str, lead_instructions: list[str]) -> tuple[list[str], bool]:
+    """Quét email, file đính kèm và trang web đã đọc. Trả (cờ cho người duyệt, có câu ra lệnh cho AI không)."""
+    rules = {src: check_text(text, src).rules for src, text in [
+        ("email", email["subject"] + "\n" + email["body"]),
+        ("attachment", "\n".join(email.get("attachment_texts", {}).values())),
+        ("web", web_evidence),
+    ]}
+    flags = [f"Email chứa câu ra lệnh cho AI: {s}" for s in lead_instructions]
+    flags += [f"Bộ lọc injection phát hiện trong {src}: {', '.join(r)}" for src, r in rules.items() if r]
+    return flags, bool(lead_instructions) or any(set(r) & INSTRUCTION_RULES for r in rules.values())

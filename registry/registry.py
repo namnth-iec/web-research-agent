@@ -15,7 +15,7 @@ from typing import Any
 from opentelemetry import trace
 from .models import ToolDefinition
 import telemetry  # noqa: F401
-from security.guard import redact_secrets
+from security.sanitize import redact_secrets
 from telemetry import security_events, tracer, tool_call_counter, tool_error_counter, tool_latency_ms
 
 
@@ -64,41 +64,31 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
 # Step 2: CHECK AUTHENTICATION
 # ============================================================
 
-USER_DB: dict[str, dict] = {
-    "sk-admin-001": {
-        "user_id": "user_admin",
-        "role": "admin",
-        "scopes": [
-            "drive:read",
-            "memory:read", "memory:write",
-        ],
-    },
-    "sk-user-002": {
-        "user_id": "user_standard",
-        "role": "user",
-        "scopes": [
-            "drive:read",
-            "memory:read", "memory:write",
-        ],
-    },
-    "sk-guest-003": {
-        "user_id": "user_guest",
-        "role": "guest",
-        "scopes": ["drive:read", "memory:read"],
-    },
-    # Mỗi agent một key, chỉ đủ scope cho việc của nó. Không agent LLM nào có email:send/kb:write:
-    # chỉ executor (code, chạy sau khi người duyệt bấm Approve) mới gửi mail/lưu KB được.
-    "sk-email-agent": {"user_id": "email_agent", "role": "agent", "scopes": ["email:read"]},
-    "sk-web-agent": {"user_id": "web_agent", "role": "agent", "scopes": ["web:read"]},
-    "sk-company-agent": {"user_id": "company_agent", "role": "agent", "scopes": ["company:read", "memory:read"]},
-    "sk-calendar-agent": {"user_id": "calendar_agent", "role": "agent", "scopes": ["calendar:read"]},
-    "sk-memory-agent": {"user_id": "memory_agent", "role": "agent", "scopes": ["memory:read", "memory:write"]},
-    "sk-report-agent": {"user_id": "report_agent", "role": "agent", "scopes": ["report:write"]},
-    "sk-approval-executor": {"user_id": "approval_executor", "role": "executor", "scopes": ["email:send", "kb:write"]},
+# Danh tính duy nhất của mọi agent LLM: key giả lập "sk-<tên>" và scope tối thiểu cho việc của nó.
+# Không agent LLM nào có email:send/kb:write; dashboard (panel "Agents") cũng đọc danh sách này.
+AGENTS: dict[str, list[str]] = {
+    "email": ["email:read"],
+    "web_research": ["web:read"],
+    "company_info": ["company:read"],
+    "calendar": ["calendar:read"],
+    "memory": ["memory:read"],
+    "report": ["report:write"],
+    "human_approval": [],
+    "memory_bank": [],
+    "security": [],
     # Chat không có memory:write: save_memory ghi vào cùng collection mà Memory Agent đọc để viết briefing.
-    "sk-chat-user": {"user_id": "chat_user", "role": "user",
-                     "scopes": ["drive:read", "memory:read", "company:read", "web:read", "calendar:read"]},
+    "chat": ["drive:read", "memory:read", "company:read", "web:read", "calendar:read"],
 }
+EXECUTOR = "approval_executor"  # code, không phải LLM: chỉ chạy sau khi người duyệt bấm Approve
+
+
+def agent_key(name: str) -> str:
+    return f"sk-{name}"
+
+
+USER_DB: dict[str, dict] = {
+    agent_key(name): {"user_id": name, "role": "agent", "scopes": scopes} for name, scopes in AGENTS.items()
+} | {agent_key(EXECUTOR): {"user_id": EXECUTOR, "role": "executor", "scopes": ["email:send", "kb:write", "report:write"]}}
 
 
 def check_authentication(api_key: str) -> dict:
@@ -212,12 +202,8 @@ def execute_tool(tool: ToolDefinition, arguments: dict) -> Any:
 # ============================================================
 
 class ToolRegistry:
-    def __init__(self):
-        self._tools: dict[str, ToolDefinition] = {}
-
-    def register(self, tool: ToolDefinition):
-        self._tools[tool.name] = tool
-        print(f"[Registry] Registered tool: '{tool.name}'")
+    def __init__(self, tools: list[ToolDefinition] = ()):
+        self._tools = {t.name: t for t in tools}
 
     def get_tool(self, name: str) -> ToolDefinition:
         tool = self._tools.get(name)

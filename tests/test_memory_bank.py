@@ -5,7 +5,6 @@ import sqlite3
 import pytest
 from qdrant_client import QdrantClient
 
-import agent
 from config import EMBEDDING_DIM
 from services import app_db, embedding, memory_bank, vectorstore
 from services.memory_bank import MemoryOp, MemoryOps
@@ -18,7 +17,7 @@ def llm(tmp_path, monkeypatch):
     monkeypatch.setattr(app_db, "APP_DB_PATH", str(tmp_path / "app.db"))
     monkeypatch.setattr(embedding, "embed_texts", lambda texts: [[1.0] + [0.0] * (EMBEDDING_DIM - 1) for _ in texts])
     replies = []
-    monkeypatch.setattr(agent, "structured_call", lambda *a, **k: replies.pop(0))
+    monkeypatch.setattr(memory_bank, "structured_call", lambda *a, **k: replies.pop(0))
     return replies
 
 

@@ -49,5 +49,4 @@ send_email_tool = ToolDefinition(
     handler=email_service.send_email,
 )
 
-ALL_EMAIL_TOOLS = [fetch_new_emails_tool, read_attachment_tool]
-EXECUTOR_EMAIL_TOOLS = [send_email_tool]
+ALL_EMAIL_TOOLS = [fetch_new_emails_tool, read_attachment_tool, send_email_tool]

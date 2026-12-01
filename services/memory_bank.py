@@ -15,6 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from agent import structured_call
+from security.sanitize import UNTRUSTED_RULE, untrusted
 from services import app_db, embedding, vectorstore
 
 CATEGORY = "fact"
@@ -56,9 +58,6 @@ def recall(scope: str, query: str | None = None, top_k: int = 10) -> list[dict]:
 
 def remember(scope: str, text: str, source: str, gateway=None) -> list[dict]:
     """Gộp `text` (briefing đã duyệt) vào memory của `scope`. Trả các thay đổi đã áp dụng."""
-    from agent import structured_call  # import muộn: agent → tools.memory → services.memory_bank
-    from agents.pipeline_agents import UNTRUSTED_RULE, untrusted
-
     with _locks_guard:
         lock = _locks[scope]
     with lock:  # hai lần duyệt cùng công ty chạy song song sẽ gộp đè lên nhau

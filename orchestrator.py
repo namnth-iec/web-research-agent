@@ -1,7 +1,7 @@
 """Orchestrator — code quyết định thứ tự agent, LLM không quyết định.
 
 Email → lọc khách mới → (Web Research ‖ Company Info ‖ Calendar) → Memory → Report → kiểm tra nguồn → xuất file
-→ Human Approval Agent → hàng chờ duyệt. Sau khi người duyệt bấm Approve, executor (key riêng) mới gửi email / lưu KB.
+→ Human Approval Agent → hàng chờ duyệt. Sau khi người duyệt bấm Approve, approvals.decide mới gửi email / lưu KB.
 """
 
 import contextvars
@@ -15,33 +15,17 @@ from email.utils import formatdate
 from opentelemetry import trace
 
 from agents import pipeline_agents as A
-from agents.briefing import check_sources, render_markdown
-from config import BRIEFING_RECIPIENT, LLM_MODEL, PIPELINE_WORKERS
+from agents.briefing import check_sources, render_markdown, urls_in
+from config import PIPELINE_WORKERS
 from llm_gateway import LLMGateway, cost_meter
-from registry import ToolRegistry
-from security.guard import INSTRUCTION_RULES, check_text, sanitize_output
+from security.guard import scan_inputs
+from security.sanitize import sanitize_output
 from services import app_db
 from services.email_service import mark_processed
-from telemetry import agent_info, agent_requests, approval_counter, pipeline_cost_usd, pipeline_duration_ms, pipeline_runs, tracer
-from tools.email import EXECUTOR_EMAIL_TOOLS
-from tools.memory import EXECUTOR_KB_TOOLS
-from tools.report import export_report_tool
+from telemetry import approval_counter, pipeline_cost_usd, pipeline_duration_ms, pipeline_runs, tracer
 
 SAMPLE_EMAILS = "data/sample_emails.json"
 FREE_MAIL = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "proton.me"}
-
-EXECUTOR_KEY = "sk-approval-executor"
-EXECUTOR_REGISTRY = ToolRegistry()
-for _tool in EXECUTOR_EMAIL_TOOLS + EXECUTOR_KB_TOOLS + [export_report_tool]:
-    EXECUTOR_REGISTRY.register(_tool)
-
-# Panel "Các agents đang có" trên Grafana: 7 agent của spec + chat + bộ phân loại của Security Harness.
-AGENT_NAMES = [*A.AGENT_KEYS, "human_approval", "chat", "security", "memory_bank"]
-for _name in AGENT_NAMES:
-    agent_info.add(1, {"agent": _name, "model": LLM_MODEL})
-    for _status in ("ok", "error"):  # series có sẵn từ 0: Grafana hiện "0 lỗi" thay vì trống
-        agent_requests.add(0, {"agent": _name, "status": _status})
-
 
 def submit(pool: ThreadPoolExecutor, fn, *args):
     """Chạy fn trong thread nhưng giữ OTel context để span con nằm dưới span cha."""
@@ -92,16 +76,13 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
     """Một email → một approval item (hoặc bỏ qua có lý do)."""
     with tracer.start_as_current_span("pipeline.email") as span:
         span.set_attribute("email.from_domain", email["from_domain"])
-        # Prompt filter bằng code (regex): email/file chỉ gắn cờ, vẫn chạy tiếp vì nội dung đã bọc <untrusted_content>.
-        injection = {src: check_text(text, src).rules for src, text in
-                     [("email", email["subject"] + "\n" + email["body"]),
-                      ("attachment", "\n".join(email.get("attachment_texts", {}).values()))]}
         lead = A.email_agent(email, gateway)
         span.set_attribute("lead.company", lead.company_name)
         if not lead.is_business_lead:
             return {"status": "skipped", "reason": f"Không phải lead: {lead.skip_reason}"}
 
         domain = "" if email["from_domain"] in FREE_MAIL else email["from_domain"]
+        company_key = domain or _slug(lead.company_name)  # khóa memory/KB của công ty, approvals dùng lại khi duyệt
         crm = A.call_tool("company_info", "query_company", {"domain_or_name": domain or lead.company_name}, run_id)
         crm = crm.get("result", {"found": False})
         if crm.get("found") and crm["company"]["status"] == "customer":
@@ -112,23 +93,19 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             web_f = submit(pool, A.web_research_agent, lead, domain, run_id, gateway)
             company_f = submit(pool, A.company_info_agent, crm, gateway)
             meeting_f = submit(pool, A.calendar_agent, lead, domain, run_id, gateway)
-            web, fetched_urls, injection["web"] = web_f.result()
-            company, meeting = company_f.result(), meeting_f.result()
+            (web, evidence), company, meeting = web_f.result(), company_f.result(), meeting_f.result()
 
-        scope = domain or _slug(lead.company_name)  # khóa memory của công ty, executor dùng lại khi duyệt
-        memory = A.memory_agent(lead, web, company, scope, run_id, gateway)
+        memory = A.memory_agent(lead, web, company, company_key, run_id, gateway)
         briefing = A.report_agent(lead, email, web, company, meeting, memory, gateway)
+        fetched_urls = urls_in(evidence)
         removed = check_sources(briefing, fetched_urls)
         markdown, sources = render_markdown(briefing, lead, email, domain)
-        markdown, secrets = sanitize_output(markdown)
-
+        markdown, redacted = sanitize_output(markdown)
         exported = A.call_tool("report", "export_report",
-                               {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(domain or lead.company_name)}"}, run_id)
-        files = exported.get("result", {}).get("files", {})
+                               {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(company_key)}"}, run_id)
 
-        flags = [f"Email chứa câu ra lệnh cho AI: {s}" for s in lead.suspicious_instructions]
-        flags += [f"Bộ lọc injection phát hiện trong {src}: {', '.join(rules)}" for src, rules in injection.items() if rules]
-        flags += [f"Đã che secret / gỡ ảnh markdown trong briefing: {s}" for s in secrets]
+        flags, injected = scan_inputs(email, evidence, lead.suspicious_instructions)
+        flags += [f"Đã che secret / gỡ ảnh markdown trong briefing: {r}" for r in redacted]
         if not domain:
             flags.append("Email từ hộp thư miễn phí: không xác minh được công ty qua domain, thông tin web có thể "
                          "là công ty khác trùng tên")
@@ -136,15 +113,9 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             flags.append(f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật")
         if "error" in exported:
             flags.append(f"Xuất file lỗi: {exported['error'][:150]}")
-        review = A.approval_agent(markdown, flags, gateway)
-        # Code giữ luật: có câu ra lệnh cho AI thì người duyệt phải đọc kỹ, LLM không được khuyên approve thẳng.
-        instruction_hits = lead.suspicious_instructions or any(set(r) & INSTRUCTION_RULES for r in injection.values())
-        if instruction_hits and review.recommendation == "approve":
-            review.recommendation = "needs_edit"
-            review.issues.append("Nội dung đầu vào có câu ra lệnh cho AI (prompt injection): kiểm tra briefing "
-                                 "không chép lại lệnh hay thông tin do người gửi cài vào.")
+        review = A.approval_agent(markdown, flags, injected, gateway)
 
-        approval_id = app_db.create_approval(run_id, briefing.company_name, domain, {
+        approval_id = app_db.create_approval(run_id, briefing.company_name, company_key, {
             "message_id": email["message_id"],
             "case": email.get("case"),
             "email_subject": email["subject"],
@@ -152,15 +123,13 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             "lead": lead.model_dump(),
             "briefing": briefing.model_dump(),
             "markdown": markdown,
-            "files": files,
+            "files": exported.get("result", {}).get("files", {}),
             "sources": sources,
             "fetched_url_count": len(fetched_urls),
             "removed_sources": removed,
             "flags": flags,
             "review": review.model_dump(),
             "web_notes": web.notes,
-            "injection_rules": injection,
-            "scope": scope,
         })
         approval_counter.add(1, {"status": "pending"})
         return {"status": "pending_approval", "company": briefing.company_name, "approval_id": approval_id,
@@ -224,53 +193,3 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
         pipeline_cost_usd.record(cost[0], {"trigger": trigger})
         app_db.finish_run(run_id, status, summary)
         return {"run_id": run_id, "status": status, **summary}
-
-
-def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bool = True,
-           edited_markdown: str | None = None, note: str = "") -> dict:
-    """Executor sau khi NGƯỜI duyệt. Chỉ ở đây mới dùng key có email:send / kb:write."""
-    item = app_db.get_approval(approval_id)
-    if not item:
-        raise KeyError(f"Không có approval {approval_id}")
-    if not app_db.claim_approval(approval_id):
-        raise ValueError(f"Approval {approval_id} đã được xử lý (status={item['status']})")
-    payload = item["payload"]
-    result = {}
-    with tracer.start_as_current_span("approval.execute") as span:
-        span.set_attribute("approval.id", approval_id)
-        span.set_attribute("approval.decision", decision)
-        if decision != "approve":
-            app_db.finish_approval(approval_id, "rejected", note, payload, {"action": "rejected"})
-            approval_counter.add(1, {"status": "rejected"})
-            return {"status": "rejected"}
-
-        if edited_markdown and edited_markdown != payload["markdown"]:
-            payload["markdown"], secrets = sanitize_output(edited_markdown)
-            result["edited"] = True
-            out = EXECUTOR_REGISTRY.call("export_report", {"markdown": payload["markdown"],
-                                                           "name": f"{item['run_id'][:8]}_{approval_id}_edited"},
-                                         api_key="sk-report-agent", agent="human_approval")
-            payload["files"] = out.get("result", {}).get("files", payload["files"])
-
-        if send_email:
-            attachments = [p for fmt, p in payload["files"].items() if fmt in ("docx", "pdf")]
-            result["send_email"] = EXECUTOR_REGISTRY.call("send_email", {
-                "to": BRIEFING_RECIPIENT,  # cố định từ config: nội dung email/LLM không đổi được người nhận
-                "subject": f"[Briefing] {item['company']}: {payload['email_subject']}"[:200],
-                "body_markdown": payload["markdown"],
-                "attachments": attachments,
-            }, api_key=EXECUTOR_KEY, agent="approval_executor")
-        if save_kb:
-            scope = payload.get("scope") or item["domain"] or _slug(item["company"])  # approval tạo trước khi có scope
-            result["save_kb"] = EXECUTOR_REGISTRY.call("save_to_kb", {
-                "company": item["company"], "domain": scope, "markdown": payload["markdown"],
-            }, api_key=EXECUTOR_KEY, agent="approval_executor")
-            result["remember"] = EXECUTOR_REGISTRY.call("remember_facts", {
-                "scope": scope, "markdown": payload["markdown"], "source": f"approval:{approval_id}",
-            }, api_key=EXECUTOR_KEY, agent="approval_executor")
-
-        failed = [k for k, v in result.items() if isinstance(v, dict) and "error" in v]
-        status = "approved_with_errors" if failed else "approved"
-        app_db.finish_approval(approval_id, status, note, payload, result)
-        approval_counter.add(1, {"status": status})
-        return {"status": status, "result": result}
