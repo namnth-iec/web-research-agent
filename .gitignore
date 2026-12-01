@@ -6,3 +6,4 @@ venv/
 credentials*.json
 *.db
 reports/
+graphify-out/

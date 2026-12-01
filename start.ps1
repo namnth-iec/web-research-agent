@@ -83,12 +83,12 @@ docker compose up -d
 Info "Containers started"
 
 Wait-Url "http://localhost:4318" "OTel Collector"
-Wait-Url "http://localhost:3000/api/health" "Grafana"
+Wait-Url "http://localhost:3300/api/health" "Grafana"
 
 # --------------------------------------------------
 Section "5. Service URLs"
 
-Write-Host "  Grafana    -> " -NoNewline; Write-Host "http://localhost:3000" -ForegroundColor Cyan
+Write-Host "  Grafana    -> " -NoNewline; Write-Host "http://localhost:3300" -ForegroundColor Cyan
 Write-Host "  Prometheus -> " -NoNewline; Write-Host "http://localhost:9090" -ForegroundColor Cyan
 Write-Host "  Tempo      -> " -NoNewline; Write-Host "http://localhost:3200" -ForegroundColor Cyan
 Write-Host "  Collector  -> " -NoNewline; Write-Host "http://localhost:4318" -ForegroundColor Cyan

@@ -6,6 +6,7 @@ Supports listing files and downloading file content.
 import io
 import os
 import tempfile
+import threading
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
@@ -15,6 +16,8 @@ from config import GOOGLE_SERVICE_ACCOUNT_FILE, GOOGLE_DRIVE_FOLDER_ID
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 
 _service = None
+# httplib2 bên dưới client Google không thread-safe; nhiều người chat cùng lúc sẽ gọi song song.
+_lock = threading.Lock()
 
 
 def _get_service():
@@ -33,8 +36,6 @@ def _get_service():
 
 def list_files(folder_id: str = None, page_size: int = 50) -> list[dict]:
     """List files in Google Drive (optionally within a specific folder)."""
-    service = _get_service()
-
     query_parts = ["trashed = false"]
     if folder_id:
         query_parts.append(f"'{folder_id}' in parents")
@@ -43,12 +44,13 @@ def list_files(folder_id: str = None, page_size: int = 50) -> list[dict]:
 
     query = " and ".join(query_parts)
 
-    results = service.files().list(
-        q=query,
-        pageSize=page_size,
-        fields="files(id, name, mimeType, size, modifiedTime)",
-        orderBy="modifiedTime desc",
-    ).execute()
+    with _lock:
+        results = _get_service().files().list(
+            q=query,
+            pageSize=page_size,
+            fields="files(id, name, mimeType, size, modifiedTime)",
+            orderBy="modifiedTime desc",
+        ).execute()
 
     files = results.get("files", [])
     return [
@@ -65,12 +67,6 @@ def list_files(folder_id: str = None, page_size: int = 50) -> list[dict]:
 
 def download_file(file_id: str) -> dict:
     """Download a file from Google Drive to a temp file. Returns metadata and temp path."""
-    service = _get_service()
-
-    file_meta = service.files().get(fileId=file_id, fields="name, mimeType").execute()
-    mime_type = file_meta.get("mimeType", "")
-    file_name = file_meta.get("name", "")
-
     # Google Docs/Sheets/Slides → export to a compatible format
     export_map = {
         "application/vnd.google-apps.document": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"),
@@ -78,18 +74,24 @@ def download_file(file_id: str) -> dict:
         "application/vnd.google-apps.presentation": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx"),
     }
 
-    if mime_type in export_map:
-        export_mime, ext = export_map[mime_type]
-        request = service.files().export_media(fileId=file_id, mimeType=export_mime)
-    else:
-        request = service.files().get_media(fileId=file_id)
-        ext = os.path.splitext(file_name)[1] or ".bin"
-
     buffer = io.BytesIO()
-    downloader = MediaIoBaseDownload(buffer, request)
-    done = False
-    while not done:
-        _, done = downloader.next_chunk()
+    with _lock:
+        service = _get_service()
+        file_meta = service.files().get(fileId=file_id, fields="name, mimeType").execute()
+        mime_type = file_meta.get("mimeType", "")
+        file_name = file_meta.get("name", "")
+
+        if mime_type in export_map:
+            export_mime, ext = export_map[mime_type]
+            request = service.files().export_media(fileId=file_id, mimeType=export_mime)
+        else:
+            request = service.files().get_media(fileId=file_id)
+            ext = os.path.splitext(file_name)[1] or ".bin"
+
+        downloader = MediaIoBaseDownload(buffer, request)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
         tmp.write(buffer.getvalue())

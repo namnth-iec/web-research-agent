@@ -133,7 +133,7 @@ fi
 # Wait for Grafana
 info "Waiting for Grafana to be ready..."
 ELAPSED=0
-until curl -sf http://localhost:3000/api/health >/dev/null 2>&1 || [ "$ELAPSED" -ge "$MAX_WAIT" ]; do
+until curl -sf http://localhost:3300/api/health >/dev/null 2>&1 || [ "$ELAPSED" -ge "$MAX_WAIT" ]; do
     sleep 2
     ELAPSED=$((ELAPSED + 2))
     printf "."
@@ -149,7 +149,7 @@ fi
 # ── 5. Print service URLs ──────────────────────────────────────────────────
 section "5. Service URLs"
 
-echo -e "  ${GREEN}Grafana Dashboard${NC}   →  http://localhost:3000"
+echo -e "  ${GREEN}Grafana Dashboard${NC}   →  http://localhost:3300"
 echo -e "  ${GREEN}Prometheus${NC}          →  http://localhost:9090"
 echo -e "  ${GREEN}Tempo (traces)${NC}      →  http://localhost:3200"
 echo -e "  ${GREEN}OTel Collector${NC}      →  http://localhost:4318  (OTLP receiver)"

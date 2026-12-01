@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Briefings - duyệt</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#6366f1;
+          --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  header a { color:var(--muted); font-size:13px; }
+  input, textarea, button, select { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button { cursor:pointer; background:var(--accent); border-color:var(--accent); }
+  button.ghost { background:transparent; border-color:var(--line); }
+  button.ok { background:var(--ok); border-color:var(--ok); color:#052e16; }
+  button.bad { background:var(--bad); border-color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  main { display:grid; grid-template-columns:340px 1fr; gap:16px; padding:16px 20px; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .panel h2 { font-size:14px; color:var(--muted); margin:0 0 8px; text-transform:uppercase; letter-spacing:.04em; }
+  .item { padding:8px; border-radius:6px; cursor:pointer; border:1px solid transparent; margin-bottom:4px; }
+  .item:hover, .item.active { border-color:var(--accent); }
+  .item small { color:var(--muted); display:block; }
+  .badge { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid currentColor; margin-left:6px; }
+  .pending, .needs_edit { color:var(--warn); } .approved, .approve, .done { color:var(--ok); }
+  .rejected, .reject, .failed, .error, .approved_with_errors { color:var(--bad); } .running, .executing { color:var(--accent); }
+  .md { background:#fff; color:#111827; border-radius:8px; padding:16px 24px; max-height:60vh; overflow:auto; }
+  .md a { color:#1d4ed8; }
+  textarea { width:100%; min-height:40vh; font-family:Consolas,monospace; font-size:13px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  ul.flags { margin:6px 0; padding-left:18px; color:var(--warn); }
+  .muted { color:var(--muted); font-size:13px; }
+  pre { white-space:pre-wrap; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Briefings</h1>
+  <input id="token" type="password" placeholder="Approval token" size="28">
+  <button class="ghost" onclick="saveToken()">Lưu token</button>
+  <label class="muted"><input type="checkbox" id="force"> chạy lại email đã xử lý</label>
+  <button onclick="startRun('samples')">Chạy 6 email mẫu</button>
+  <button onclick="startRun('inbox')">Đọc hộp thư</button>
+  <a href="/">← Chat</a>
+</header>
+<main>
+  <section>
+    <div class="panel"><h2>Chờ duyệt / đã duyệt</h2><div id="approvals" class="muted">Nhập token để xem.</div></div>
+    <div class="panel" style="margin-top:16px"><h2>Lượt chạy</h2><div id="runs"></div></div>
+  </section>
+  <section class="panel" id="detail"><p class="muted">Chọn một briefing bên trái.</p></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let token = '';
+try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
+$('token').value = token;
+let current = null;
+
+function saveToken() {
+  token = $('token').value.trim();
+  try { localStorage.setItem('approvalToken', token); } catch (e) {}
+  refresh();
+}
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Approval-Token': token, ...(opts.headers || {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || res.statusText);
+  return body;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+// Tải file bằng header thay vì ?token= (URL bị ghi vào access log và trace)
+async function download(id, fmt) {
+  const res = await fetch(`/api/approvals/${id}/file/${fmt}`, { headers: { 'X-Approval-Token': token } });
+  if (!res.ok) return alert('Không tải được file: ' + res.status);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = `briefing_${id}.${fmt}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const md = (s) => DOMPurify.sanitize(marked.parse(s || ''));  // nội dung có phần lấy từ email/web: luôn sanitize
+
+async function startRun(source) {
+  try {
+    const r = await api('/api/run', { method: 'POST', body: JSON.stringify({ source, force: $('force').checked }) });
+    alert('Đã bắt đầu run ' + r.run_id.slice(0, 8) + '. Danh sách tự cập nhật.');
+    refresh();
+  } catch (e) { alert(e.message); }
+}
+
+async function refresh() {
+  if (!token) return;
+  try {
+    const [{ approvals }, { runs }] = await Promise.all([api('/api/approvals'), api('/api/runs')]);
+    $('approvals').innerHTML = approvals.map((a) => `
+      <div class="item ${current === a.id ? 'active' : ''}" onclick="show(${a.id})">
+        <b>${esc(a.company)}</b><span class="badge ${esc(a.status)}">${esc(a.status)}</span>
+        <span class="badge ${esc(a.payload.review.recommendation)}">AI: ${esc(a.payload.review.recommendation)}</span>
+        <small>#${a.id} · ${esc(a.domain)} · ${esc(a.created_at)}</small>
+      </div>`).join('') || '<span class="muted">Chưa có briefing.</span>';
+    $('runs').innerHTML = runs.map((r) => {
+      const s = r.summary || {};
+      const counts = (s.outcomes || []).reduce((m, o) => (m[o.status] = (m[o.status] || 0) + 1, m), {});
+      return `<div class="item" onclick='showRun(${JSON.stringify(r.id)})'>
+        ${esc(r.id.slice(0, 8))}<span class="badge ${esc(r.status)}">${esc(r.status)}</span>
+        <small>${esc(r.trigger)} · ${esc(r.started_at)} ${s.duration_s ? '· ' + s.duration_s + 's' : ''}
+        ${Object.entries(counts).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}</small></div>`;
+    }).join('') || '<span class="muted">Chưa có lượt chạy.</span>';
+  } catch (e) { $('approvals').textContent = e.message; }
+}
+
+async function showRun(id) {
+  const r = await api('/api/runs/' + id);
+  const tempo = `http://${location.hostname}:3300/explore?left=` + encodeURIComponent(JSON.stringify(
+    { datasource: 'tempo', queries: [{ refId: 'A', queryType: 'traceql', query: r.trace_id }] }));
+  $('detail').innerHTML = `<h2>Run ${esc(r.id)}</h2>
+    <p class="muted">Trạng thái: <span class="${esc(r.status)}">${esc(r.status)}</span> · trace <a href="${tempo}" target="_blank" style="color:#a5b4fc">${esc(r.trace_id)}</a></p>
+    <pre>${esc(JSON.stringify(r.summary, null, 2))}</pre>`;
+}
+
+async function show(id) {
+  current = id;
+  const a = await api('/api/approvals/' + id);
+  const p = a.payload, rv = p.review, pending = a.status === 'pending';
+  const files = Object.keys(p.files || {}).map((f) =>
+    `<a href="#" onclick="download(${id}, '${esc(f)}'); return false;" style="color:#a5b4fc">${esc(f.toUpperCase())}</a>`).join(' · ');
+  $('detail').innerHTML = `
+    <h2>#${id} ${esc(a.company)} <span class="badge ${esc(a.status)}">${esc(a.status)}</span></h2>
+    <p><b>Human Approval Agent:</b> <span class="${esc(rv.recommendation)}">${esc(rv.recommendation)}</span>. ${esc(rv.summary)}</p>
+    ${rv.issues.length || p.flags.length ? `<ul class="flags">${[...p.flags, ...rv.issues].map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <p class="muted">Nguồn: ${p.sources.length} · URL đã lấy về: ${p.fetched_url_count} · nguồn bị loại: ${p.removed_sources} · File: ${files || 'không có'}</p>
+    <div class="row"><button class="ghost" onclick="toggleEdit()" ${pending ? '' : 'disabled'}>Sửa</button></div>
+    <div id="preview" class="md">${md(p.markdown)}</div>
+    <textarea id="editor" style="display:none">${esc(p.markdown)}</textarea>
+    ${pending ? `<div class="row">
+        <label><input type="checkbox" id="send" checked> Gửi email briefing cho team</label>
+        <label><input type="checkbox" id="kb" checked> Lưu Knowledge Base</label>
+        <input id="note" placeholder="Ghi chú (tuỳ chọn)" size="30">
+        <button class="ok" onclick="decideItem('approve')">Approve</button>
+        <button class="bad" onclick="decideItem('reject')">Reject</button></div>`
+      : `<pre>${esc(JSON.stringify(a.result, null, 2))}</pre>`}`;
+  refresh();
+}
+
+function toggleEdit() {
+  const ed = $('editor'), pv = $('preview');
+  const editing = ed.style.display === 'none';
+  ed.style.display = editing ? 'block' : 'none';
+  pv.style.display = editing ? 'none' : 'block';
+  if (!editing) pv.innerHTML = md(ed.value);
+}
+
+async function decideItem(decision) {
+  if (decision === 'approve' && !confirm('Approve: thực hiện gửi email / lưu KB đã chọn?')) return;
+  document.querySelectorAll('#detail button').forEach((b) => b.disabled = true);
+  try {
+    await api(`/api/approvals/${current}/decision`, { method: 'POST', body: JSON.stringify({
+      decision, send_email: $('send').checked, save_kb: $('kb').checked, markdown: $('editor').value, note: $('note').value }) });
+  } catch (e) { alert(e.message); }
+  show(current);
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

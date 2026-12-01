@@ -1,295 +1,1666 @@
 {
-  "uid": "ai-agent-overview",
-  "title": "AI Agent – Telemetry Overview",
-  "description": "Traces, Metrics for LLM calls, Tool pipeline, and HTTP API",
-  "tags": ["ai-agent", "opentelemetry"],
-  "timezone": "browser",
-  "refresh": "10s",
-  "time": { "from": "now-1h", "to": "now" },
-  "schemaVersion": 38,
-  "panels": [
-
-    {
-      "id": 1,
-      "title": "Agent Runs",
-      "type": "stat",
-      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "steps": [{ "color": "green", "value": 0 }] }
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_runs_total[$__range]))",
-        "legendFormat": "Runs"
-      }]
-    },
-
-    {
-      "id": 2,
-      "title": "LLM API Calls",
-      "type": "stat",
-      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "steps": [{ "color": "blue", "value": 0 }] }
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_llm_calls_total[$__range]))",
-        "legendFormat": "LLM Calls"
-      }]
-    },
-
-    {
-      "id": 3,
-      "title": "Tool Calls",
-      "type": "stat",
-      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "steps": [{ "color": "purple", "value": 0 }] }
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_tool_calls_total[$__range]))",
-        "legendFormat": "Tool Calls"
-      }]
-    },
-
-    {
-      "id": 4,
-      "title": "Tool Errors",
-      "type": "stat",
-      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "steps": [
-              { "color": "green", "value": 0 },
-              { "color": "red", "value": 1 }
-            ]
-          }
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_tool_errors_total[$__range]))",
-        "legendFormat": "Errors"
-      }]
-    },
-
-    {
-      "id": 5,
-      "title": "Input Tokens (total)",
-      "type": "stat",
-      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "steps": [{ "color": "orange", "value": 0 }] },
-          "unit": "short"
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_llm_input_tokens_total[$__range]))",
-        "legendFormat": "Input Tokens"
-      }]
-    },
-
-    {
-      "id": 6,
-      "title": "Output Tokens (total)",
-      "type": "stat",
-      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "steps": [{ "color": "yellow", "value": 0 }] },
-          "unit": "short"
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_llm_output_tokens_total[$__range]))",
-        "legendFormat": "Output Tokens"
-      }]
-    },
-
-    {
-      "id": 7,
-      "title": "Estimated Cost (USD)",
-      "type": "stat",
-      "gridPos": { "x": 0, "y": 4, "w": 6, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 4,
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "steps": [
-              { "color": "green", "value": 0 },
-              { "color": "yellow", "value": 0.01 },
-              { "color": "red", "value": 0.10 }
-            ]
-          }
-        }
-      },
-      "targets": [{
-        "expr": "sum(increase(agent_agent_llm_cost_usd_total[$__range])) / 1000000",
-        "legendFormat": "Total Cost"
-      }]
-    },
-
-    {
-      "id": 8,
-      "title": "Cost / min (USD)",
-      "type": "timeseries",
-      "gridPos": { "x": 6, "y": 4, "w": 6, "h": 4 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "currencyUSD", "decimals": 5, "custom": { "lineWidth": 2 } }
-      },
-      "targets": [{
-        "expr": "sum by (model) (rate(agent_agent_llm_cost_usd_total[1m]) * 60) / 1000000",
-        "legendFormat": "{{model}}"
-      }]
-    },
-
-    {
-      "id": 10,
-      "title": "LLM Calls / min",
-      "type": "timeseries",
-      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "short", "custom": { "lineWidth": 2 } }
-      },
-      "targets": [
-        {
-          "expr": "sum by (stop_reason) (rate(agent_agent_llm_calls_total[1m]) * 60)",
-          "legendFormat": "{{stop_reason}}"
-        }
+ "uid": "ai-agent-overview",
+ "title": "Web Research Agent – AgentOps",
+ "description": "Agents, request/tool thành công-thất bại, chi phí và thời gian mỗi request, security, approvals, trace",
+ "tags": [
+  "ai-agent",
+  "opentelemetry",
+  "agentops"
+ ],
+ "timezone": "browser",
+ "refresh": "10s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "schemaVersion": 38,
+ "panels": [
+  {
+   "id": 1,
+   "type": "row",
+   "title": "Tổng quan (cộng dồn từ khi app khởi động)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Agents đang có",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
       ]
+     }
     },
-
-    {
-      "id": 11,
-      "title": "Token Usage / min",
-      "type": "timeseries",
-      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "short", "custom": { "lineWidth": 2 } }
-      },
-      "targets": [
-        {
-          "expr": "sum(rate(agent_agent_llm_input_tokens_total[1m]) * 60)",
-          "legendFormat": "Input Tokens/min"
-        },
-        {
-          "expr": "sum(rate(agent_agent_llm_output_tokens_total[1m]) * 60)",
-          "legendFormat": "Output Tokens/min"
-        }
-      ]
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
     },
-
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
     {
-      "id": 20,
-      "title": "LLM Call Latency (P50 / P95 / P99)",
-      "type": "timeseries",
-      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "ms", "custom": { "lineWidth": 2 } }
-      },
-      "targets": [
-        {
-          "expr": "histogram_quantile(0.50, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
-          "legendFormat": "P50"
-        },
-        {
-          "expr": "histogram_quantile(0.95, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
-          "legendFormat": "P95"
-        },
-        {
-          "expr": "histogram_quantile(0.99, sum(rate(agent_agent_llm_latency_ms_bucket[5m])) by (le))",
-          "legendFormat": "P99"
-        }
-      ]
-    },
-
-    {
-      "id": 21,
-      "title": "Tool Latency P95 by Tool",
-      "type": "timeseries",
-      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "ms", "custom": { "lineWidth": 2 } }
-      },
-      "targets": [{
-        "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agent_agent_tool_latency_ms_bucket[5m])))",
-        "legendFormat": "{{tool}} P95"
-      }]
-    },
-
-    {
-      "id": 30,
-      "title": "Tool Calls / min by Tool",
-      "type": "timeseries",
-      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": { "unit": "short", "custom": { "lineWidth": 2 } }
-      },
-      "targets": [{
-        "expr": "sum by (tool, status) (rate(agent_agent_tool_calls_total[1m]) * 60)",
-        "legendFormat": "{{tool}} ({{status}})"
-      }]
-    },
-
-    {
-      "id": 31,
-      "title": "Tool Error Rate",
-      "type": "timeseries",
-      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 8 },
-      "datasource": { "uid": "prometheus" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": { "lineWidth": 2 },
-          "color": { "fixedColor": "red", "mode": "fixed" }
-        }
-      },
-      "targets": [{
-        "expr": "sum by (tool) (rate(agent_agent_tool_errors_total[5m])) / sum by (tool) (rate(agent_agent_tool_calls_total[5m]))",
-        "legendFormat": "{{tool}}"
-      }]
-    },
-
-    {
-      "id": 40,
-      "title": "Traces — Search",
-      "description": "Click any trace to drill into span details (agent.run → llm.call → tool.pipeline → steps)",
-      "type": "traces",
-      "gridPos": { "x": 0, "y": 28, "w": 24, "h": 12 },
-      "datasource": { "uid": "tempo" },
-      "targets": [{
-        "queryType": "traceql",
-        "query": "{ resource.service.name = \"ai-agent\" }",
-        "limit": 20
-      }]
+     "expr": "count(count by (agent) (agent_info)) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
     }
-
-  ]
+   ]
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Request thành công",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_requests_total{status=\"ok\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Request thất bại",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_requests_total{status=\"error\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Tool call thành công",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "purple",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_tool_calls_total{status=\"success\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Tool call thất bại",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_tool_calls_total{status=\"error\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Tổng chi phí LLM",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_llm_cost_usd_total) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "row",
+   "title": "Agents",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 9,
+   "type": "table",
+   "title": "Danh sách agents: model, request OK/lỗi, chi phí và thời gian trung bình / request",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 24,
+    "h": 9
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Chi phí TB / request"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyUSD"
+       },
+       {
+        "id": "decimals",
+        "value": 5
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Thời gian TB / request"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "ms"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Request lỗi"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "expr": "max by (agent, model) (agent_info)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "refId": "A"
+    },
+    {
+     "expr": "sum by (agent) (agent_requests_total{status=\"ok\"})",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "refId": "B"
+    },
+    {
+     "expr": "sum by (agent) (agent_requests_total{status=\"error\"})",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "refId": "C"
+    },
+    {
+     "expr": "sum by (agent) (agent_request_cost_usd_sum) / sum by (agent) (agent_request_cost_usd_count)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "refId": "D"
+    },
+    {
+     "expr": "sum by (agent) (agent_request_duration_milliseconds_sum) / sum by (agent) (agent_request_duration_milliseconds_count)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "refId": "E"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value #A": true
+      },
+      "renameByName": {
+       "agent": "Agent",
+       "model": "Model",
+       "Value #B": "Request OK",
+       "Value #C": "Request lỗi",
+       "Value #D": "Chi phí TB / request",
+       "Value #E": "Thời gian TB / request"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "row",
+   "title": "Requests: thành công / thất bại",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 15,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 11,
+   "type": "bargauge",
+   "title": "Request theo agent và trạng thái",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent, status) (agent_requests_total)",
+     "legendFormat": "{{agent}} · {{status}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "type": "timeseries",
+   "title": "Requests / phút theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 16,
+    "w": 10,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent, status) (rate(agent_requests_total[2m]) * 60)",
+     "legendFormat": "{{agent}} · {{status}}",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "type": "bargauge",
+   "title": "Pipeline runs theo trạng thái",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 16,
+    "w": 6,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (status, trigger) (agent_pipeline_runs_total)",
+     "legendFormat": "{{status}} · {{trigger}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "type": "row",
+   "title": "Tool calls: thành công / thất bại",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 15,
+   "type": "bargauge",
+   "title": "Tool calls theo tool và trạng thái",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 25,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (tool, status) (agent_tool_calls_total)",
+     "legendFormat": "{{tool}} · {{status}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "type": "timeseries",
+   "title": "Tool calls / phút",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 25,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (tool, status) (rate(agent_tool_calls_total[2m]) * 60)",
+     "legendFormat": "{{tool}} · {{status}}",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "type": "timeseries",
+   "title": "Tool latency P95",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 25,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agent_tool_latency_milliseconds_bucket[5m])))",
+     "legendFormat": "{{tool}}",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "type": "row",
+   "title": "Chi phí / request",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 33,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 19,
+   "type": "bargauge",
+   "title": "Chi phí TB / request theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 34,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "decimals": 5
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent) (agent_request_cost_usd_sum) / sum by (agent) (agent_request_cost_usd_count)",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "type": "bargauge",
+   "title": "Chi phí P95 / request theo agent",
+   "description": "Ước lượng từ bucket histogram; số chính xác xem cột trung bình",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 34,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, agent) (agent_request_cost_usd_bucket))",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 21,
+   "type": "stat",
+   "title": "Chi phí TB / pipeline run",
+   "description": "Một run = mọi email trong lần chạy, mỗi email qua 7 agent",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 34,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_pipeline_cost_usd_sum) / sum(agent_pipeline_cost_usd_count) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "type": "stat",
+   "title": "Chi phí TB / email (pipeline)",
+   "description": "Tổng chi phí 7 agent chia số email đã qua Email Agent",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 34,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 4
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_request_cost_usd_sum{agent=~\"email|web_research|company_info|calendar|memory|report|human_approval\"}) / sum(agent_request_cost_usd_count{agent=\"email\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "type": "timeseries",
+   "title": "Chi phí / phút theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 38,
+    "w": 8,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent) (rate(agent_llm_cost_usd_total[2m]) * 60)",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "type": "row",
+   "title": "Thời gian / request",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 42,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 25,
+   "type": "bargauge",
+   "title": "Thời gian TB / request theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 43,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent) (agent_request_duration_milliseconds_sum) / sum by (agent) (agent_request_duration_milliseconds_count)",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "type": "bargauge",
+   "title": "Thời gian P95 / request theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 43,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, agent) (agent_request_duration_milliseconds_bucket))",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "type": "stat",
+   "title": "Thời gian TB / pipeline run",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 43,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_pipeline_duration_milliseconds_sum) / sum(agent_pipeline_duration_milliseconds_count) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 28,
+   "type": "stat",
+   "title": "Thời gian TB / câu chat",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 43,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_request_duration_milliseconds_sum{agent=\"chat\"}) / sum(agent_request_duration_milliseconds_count{agent=\"chat\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 29,
+   "type": "timeseries",
+   "title": "LLM latency P50 / P95",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 47,
+    "w": 8,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.50, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[5m])))",
+     "legendFormat": "P50",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    },
+    {
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[5m])))",
+     "legendFormat": "P95",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 30,
+   "type": "row",
+   "title": "Security Harness & Human Approval",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 51,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 31,
+   "type": "stat",
+   "title": "Đã chặn",
+   "description": "Chat injection, secret trong tham số tool, rate limit, vượt ngân sách ngày",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 52,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_security_events_total{action=\"blocked\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 32,
+   "type": "stat",
+   "title": "Đã gắn cờ",
+   "description": "Email / file đính kèm / trang web có câu ra lệnh cho AI: pipeline vẫn chạy, briefing bị gắn cờ",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 56,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "expr": "sum(agent_security_events_total{action=\"flagged\"}) or vector(0)",
+     "legendFormat": "",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 33,
+   "type": "bargauge",
+   "title": "Sự kiện bảo mật theo nguồn và rule",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 52,
+    "w": 10,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (source, rule, action) (agent_security_events_total)",
+     "legendFormat": "{{action}} · {{source}} · {{rule}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 34,
+   "type": "bargauge",
+   "title": "Approvals theo trạng thái",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 14,
+    "y": 52,
+    "w": 10,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "expr": "sum by (status) (agent_approvals_total)",
+     "legendFormat": "{{status}}",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "instant": true,
+     "range": false
+    }
+   ]
+  },
+  {
+   "id": 35,
+   "type": "row",
+   "title": "LLM",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 60,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 36,
+   "type": "timeseries",
+   "title": "LLM calls / phút theo agent",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 61,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum by (agent) (rate(agent_llm_calls_total[2m]) * 60)",
+     "legendFormat": "{{agent}}",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 37,
+   "type": "timeseries",
+   "title": "Tokens / phút",
+   "description": "",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 61,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(agent_llm_input_tokens_total[2m]) * 60)",
+     "legendFormat": "input",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    },
+    {
+     "expr": "sum(rate(agent_llm_output_tokens_total[2m]) * 60)",
+     "legendFormat": "output",
+     "datasource": {
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "type": "row",
+   "title": "Trace + span từng request (bấm vào trace để xem span)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 69,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 39,
+   "type": "traces",
+   "title": "Pipeline runs (pipeline.run → email → 7 agent → llm.call / tool.pipeline)",
+   "datasource": {
+    "uid": "tempo"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 70,
+    "w": 12,
+    "h": 10
+   },
+   "targets": [
+    {
+     "datasource": {
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"pipeline.run\" }",
+     "limit": 20,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 40,
+   "type": "traces",
+   "title": "Chat requests (security.check → agent.run → llm.call / tool.pipeline)",
+   "datasource": {
+    "uid": "tempo"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 70,
+    "w": 12,
+    "h": 10
+   },
+   "targets": [
+    {
+     "datasource": {
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"agent.run\" && span.agent.name = \"chat\" }",
+     "limit": 20,
+     "refId": "A"
+    }
+   ]
+  }
+ ]
 }

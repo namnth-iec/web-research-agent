@@ -15,7 +15,8 @@ from typing import Any
 from opentelemetry import trace
 from .models import ToolDefinition
 import telemetry  # noqa: F401
-from telemetry import tracer, tool_call_counter, tool_error_counter, tool_latency_ms
+from security.sanitize import redact_secrets
+from telemetry import security_events, tracer, tool_call_counter, tool_error_counter, tool_latency_ms
 
 
 # ============================================================
@@ -31,7 +32,8 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
         if field not in arguments:
             raise ValueError(f"[SCHEMA] Missing required field: '{field}'")
 
-    type_map = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
+    type_map = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
+                "array": list, "object": dict}
     for key, value in arguments.items():
         if key in properties:
             expected_type = properties[key].get("type")
@@ -49,6 +51,12 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
                     f"[SCHEMA] Field '{key}' must be one of {enum_values}, got '{value}'"
                 )
 
+    # Tool-call guard: không tool nào được nhận secret làm tham số (vd fetch_url("https://x/?k=<API key>")).
+    _, secrets = redact_secrets(json.dumps(arguments, ensure_ascii=False))
+    if secrets:
+        security_events.add(1, {"source": "tool_args", "rule": "secret_in_args", "action": "blocked"})
+        raise ValueError(f"[SECURITY] Tham số của '{tool.name}' chứa secret ({', '.join(secrets)})")
+
     return arguments
 
 
@@ -56,29 +64,31 @@ def validate_schema(tool: ToolDefinition, arguments: dict) -> dict:
 # Step 2: CHECK AUTHENTICATION
 # ============================================================
 
-USER_DB: dict[str, dict] = {
-    "sk-admin-001": {
-        "user_id": "user_admin",
-        "role": "admin",
-        "scopes": [
-            "drive:read",
-            "memory:read", "memory:write",
-        ],
-    },
-    "sk-user-002": {
-        "user_id": "user_standard",
-        "role": "user",
-        "scopes": [
-            "drive:read",
-            "memory:read", "memory:write",
-        ],
-    },
-    "sk-guest-003": {
-        "user_id": "user_guest",
-        "role": "guest",
-        "scopes": ["drive:read", "memory:read"],
-    },
+# Danh tính duy nhất của mọi agent LLM: key giả lập "sk-<tên>" và scope tối thiểu cho việc của nó.
+# Không agent LLM nào có email:send/kb:write; dashboard (panel "Agents") cũng đọc danh sách này.
+AGENTS: dict[str, list[str]] = {
+    "email": ["email:read"],
+    "web_research": ["web:read"],
+    "company_info": ["company:read"],
+    "calendar": ["calendar:read"],
+    "memory": ["memory:read"],
+    "report": ["report:write"],
+    "human_approval": [],
+    "memory_bank": [],
+    "security": [],
+    # Chat không có memory:write: save_memory ghi vào cùng collection mà Memory Agent đọc để viết briefing.
+    "chat": ["drive:read", "memory:read", "company:read", "web:read", "calendar:read"],
 }
+EXECUTOR = "approval_executor"  # code, không phải LLM: chỉ chạy sau khi người duyệt bấm Approve
+
+
+def agent_key(name: str) -> str:
+    return f"sk-{name}"
+
+
+USER_DB: dict[str, dict] = {
+    agent_key(name): {"user_id": name, "role": "agent", "scopes": scopes} for name, scopes in AGENTS.items()
+} | {agent_key(EXECUTOR): {"user_id": EXECUTOR, "role": "executor", "scopes": ["email:send", "kb:write", "report:write"]}}
 
 
 def check_authentication(api_key: str) -> dict:
@@ -145,7 +155,9 @@ class RateLimiter:
         return True
 
 
-rate_limiter = RateLimiter(max_calls=20, window_seconds=60)
+# Đếm theo user_id: mọi session chat dùng chung "chat_user", nên 60/phút hết ngay khi vài người hỏi cùng lúc.
+# Chặn agent chạy vòng vòng trong một câu hỏi đã có MAX_TURNS (agent.py).
+rate_limiter = RateLimiter(max_calls=300, window_seconds=60)
 
 
 # ============================================================
@@ -155,11 +167,14 @@ rate_limiter = RateLimiter(max_calls=20, window_seconds=60)
 AUDIT_LOG: list[dict] = []
 
 
-def audit_log(user: dict, tool_name: str, arguments: dict, result: Any = None, error: str = None):
+def audit_log(user: dict, tool_name: str, arguments: dict, result: Any = None, error: str = None,
+              agent: str = "", run_id: str = ""):
     entry = {
         "timestamp": datetime.now().isoformat(),
         "user_id": user["user_id"],
         "role": user["role"],
+        "agent": agent,
+        "run_id": run_id,
         "tool": tool_name,
         "arguments": arguments,
         "result": str(result)[:200] if result else None,
@@ -187,12 +202,8 @@ def execute_tool(tool: ToolDefinition, arguments: dict) -> Any:
 # ============================================================
 
 class ToolRegistry:
-    def __init__(self):
-        self._tools: dict[str, ToolDefinition] = {}
-
-    def register(self, tool: ToolDefinition):
-        self._tools[tool.name] = tool
-        print(f"[Registry] Registered tool: '{tool.name}'")
+    def __init__(self, tools: list[ToolDefinition] = ()):
+        self._tools = {t.name: t for t in tools}
 
     def get_tool(self, name: str) -> ToolDefinition:
         tool = self._tools.get(name)
@@ -210,7 +221,7 @@ class ToolRegistry:
             for t in self._tools.values()
         ]
 
-    def call(self, tool_name: str, arguments: dict, api_key: str) -> dict:
+    def call(self, tool_name: str, arguments: dict, api_key: str, agent: str = "", run_id: str = "") -> dict:
         print(f"\n{'='*60}")
         print(f"  TOOL CALL: {tool_name}")
         print(f"  Arguments: {json.dumps(arguments, ensure_ascii=False)}")
@@ -222,6 +233,8 @@ class ToolRegistry:
         with tracer.start_as_current_span("tool.pipeline") as span:
             span.set_attribute("tool.name", tool_name)
             span.set_attribute("tool.api_key_prefix", api_key[:8])
+            span.set_attribute("agent.name", agent)
+            span.set_attribute("agent.run_id", run_id)
 
             try:
                 # Step 1: Validate Schema
@@ -247,13 +260,13 @@ class ToolRegistry:
                 # Step 5 + 6: Execute & Audit
                 with tracer.start_as_current_span("step.execute"):
                     result = execute_tool(tool, validated_args)
-                    audit_log(user, tool_name, arguments, result=result)
+                    audit_log(user, tool_name, arguments, result=result, agent=agent, run_id=run_id)
 
                 elapsed_ms = (time.perf_counter() - t0) * 1000
                 span.set_attribute("tool.status", "success")
                 span.set_attribute("tool.latency_ms", round(elapsed_ms))
 
-                attrs = {"tool": tool_name, "status": "success"}
+                attrs = {"tool": tool_name, "status": "success", "agent": agent}
                 tool_call_counter.add(1, attrs)
                 tool_latency_ms.record(elapsed_ms, attrs)
 
@@ -269,13 +282,13 @@ class ToolRegistry:
                 span.record_exception(e)
                 span.set_status(trace.StatusCode.ERROR, error_msg)
 
-                attrs = {"tool": tool_name, "status": "error"}
+                attrs = {"tool": tool_name, "status": "error", "agent": agent}
                 tool_call_counter.add(1, attrs)
-                tool_error_counter.add(1, {"tool": tool_name})
+                tool_error_counter.add(1, {"tool": tool_name, "agent": agent})
                 tool_latency_ms.record(elapsed_ms, attrs)
 
                 if user:
-                    audit_log(user, tool_name, arguments, error=error_msg)
+                    audit_log(user, tool_name, arguments, error=error_msg, agent=agent, run_id=run_id)
                 print(f"  [ERROR] {error_msg}")
                 print(f"{'='*60}\n")
                 return {"error": error_msg}

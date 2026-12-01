@@ -5,7 +5,18 @@ load_dotenv()
 
 # LLM
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-LLM_MODEL = "claude-sonnet-4-6"
+LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
+# Model dự phòng khi model chính lỗi kết nối/429/5xx; để trống = không fallback
+LLM_FALLBACK_MODEL = os.getenv("LLM_FALLBACK_MODEL", "")
+LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
+# Structured output: "native" (Claude, messages.parse) hoặc "prompt" (provider tương thích Anthropic như DeepSeek:
+# schema đưa vào system prompt rồi tự validate). Để trống = tự chọn theo ANTHROPIC_BASE_URL.
+_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "")
+LLM_STRUCTURED_OUTPUT = os.getenv("LLM_STRUCTURED_OUTPUT", "") or (
+    "native" if not _BASE_URL or "anthropic.com" in _BASE_URL else "prompt")
+# Giá USD / 1M token cho model không có trong bảng PRICING (vd deepseek-*); để trống = tính theo giá Opus
+LLM_PRICE_INPUT = float(os.getenv("LLM_PRICE_INPUT", "0") or 0)
+LLM_PRICE_OUTPUT = float(os.getenv("LLM_PRICE_OUTPUT", "0") or 0)
 
 # Embeddings
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
@@ -25,3 +36,30 @@ GOOGLE_DRIVE_FOLDER_ID = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
 OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "ai-agent")
 # Set OTEL_EXPORTER_OTLP_ENDPOINT to enable OTLP export (e.g., http://localhost:4318)
 OTEL_EXPORTER_OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+
+# Phase 2 tools
+GOOGLE_CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID", "")
+GMAIL_ADDRESS = os.getenv("GMAIL_ADDRESS", "")
+GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+COMPANY_DB_PATH = os.getenv("COMPANY_DB_PATH", "data/company.db")
+REPORTS_DIR = os.getenv("REPORTS_DIR", "reports")
+# Font TTF có dấu tiếng Việt cho PDF; để trống thì tự tìm Arial (Windows) / DejaVu (Linux)
+REPORT_FONT = os.getenv("REPORT_FONT", "")
+
+# Phase 3 pipeline
+APPROVAL_TOKEN = os.getenv("APPROVAL_TOKEN", "")
+# Briefing là tài liệu nội bộ: chỉ gửi cho team mình (mặc định chính hộp thư agent), không bao giờ gửi cho khách
+BRIEFING_RECIPIENT = os.getenv("BRIEFING_RECIPIENT", "") or GMAIL_ADDRESS
+SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() == "true"
+SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "8"))
+PIPELINE_WORKERS = int(os.getenv("PIPELINE_WORKERS", "3"))
+
+# Phase 4 security
+# Trần chi phí LLM mỗi ngày (USD), vượt thì chặn trước khi gọi LLM; 0 = không giới hạn
+DAILY_BUDGET_USD = float(os.getenv("DAILY_BUDGET_USD", "5") or 0)
+# Số câu chat / phút cho mỗi IP và số lần chạy pipeline / phút (cả hệ thống)
+CHAT_RATE_PER_MIN = int(os.getenv("CHAT_RATE_PER_MIN", "10"))
+RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "3"))
+# Thêm LLM classifier sau regex cho câu chat (tốn 1 lần gọi LLM mỗi câu); false = chỉ regex
+SECURITY_LLM_CLASSIFIER = os.getenv("SECURITY_LLM_CLASSIFIER", "true").lower() == "true"

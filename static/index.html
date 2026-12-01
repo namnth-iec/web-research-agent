@@ -253,7 +253,7 @@
 
 <!-- Input -->
 <div class="input-area">
-    <textarea id="input" placeholder="Type a message..." rows="1"
+    <textarea id="input" placeholder="Type a message..." rows="1" maxlength="4000"
         onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage()}"
         oninput="autoResize(this)"></textarea>
     <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
@@ -271,6 +271,8 @@
 <script>
 const SESSION_ID = 'session-' + Date.now();
 const API = '';
+// Tham số tool do LLM viết từ dữ liệu người ngoài: luôn escape trước khi đưa vào innerHTML
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
 function autoResize(el) {
     el.style.height = 'auto';
@@ -370,9 +372,16 @@ async function toggleAudit() {
 
     if (panel.classList.contains('open')) {
         try {
-            const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID);
-            const data = await res.json();
+            // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
+            let token = '';
+            try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
+            const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID, { headers: { 'X-Approval-Token': token } });
             const body = document.getElementById('auditBody');
+            if (!res.ok) {
+                body.textContent = 'Cần approval token: nhập token ở trang /briefings rồi mở lại.';
+                return;
+            }
+            const data = await res.json();
 
             if (data.audit_log.length === 0) {
                 body.textContent = 'No audit logs yet.';
@@ -381,13 +390,13 @@ async function toggleAudit() {
 
             body.innerHTML = data.audit_log.map(entry => `
                 <div class="audit-entry">
-                    <div><strong>${entry.tool}</strong>
+                    <div><strong>${esc(entry.tool)}</strong>
                         <span class="${entry.status === 'success' ? 'status-ok' : 'status-fail'}">
-                            [${entry.status}]
+                            [${esc(entry.status)}]
                         </span>
                     </div>
-                    <div>User: ${entry.user_id} (${entry.role}) | ${entry.timestamp.split('T')[1]?.split('.')[0] || ''}</div>
-                    <div>Args: ${JSON.stringify(entry.arguments).substring(0, 100)}</div>
+                    <div>User: ${esc(entry.user_id)} (${esc(entry.role)}) | ${esc(entry.timestamp.split('T')[1]?.split('.')[0] || '')}</div>
+                    <div>Args: ${esc(JSON.stringify(entry.arguments).substring(0, 100))}</div>
                 </div>
             `).join('');
         } catch(e) {
