@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS processed_emails (
     message_id TEXT PRIMARY KEY, run_id TEXT, status TEXT, reason TEXT, processed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS memory_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT, scope TEXT, action TEXT,
+    fact TEXT, previous TEXT, source TEXT, created_at TEXT
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, company TEXT, domain TEXT,
     payload_json TEXT, status TEXT DEFAULT 'pending', reviewer_note TEXT, result_json TEXT,
@@ -124,3 +128,10 @@ def finish_approval(approval_id: int, status: str, note: str, payload: dict, res
             "WHERE id = ?",
             (status, note, json.dumps(payload, ensure_ascii=False), json.dumps(result, ensure_ascii=False), _now(), approval_id),
         )
+
+
+def add_memory_revision(memory_id: str, scope: str, action: str, fact: str, previous: str | None, source: str):
+    """Mỗi lần Memory Bank tạo/sửa/xóa một fact: giữ bản cũ để khôi phục khi LLM gộp sai."""
+    with closing(_conn()) as c, c:
+        c.execute("INSERT INTO memory_revisions (memory_id, scope, action, fact, previous, source, created_at) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?)", (memory_id, scope, action, fact, previous, source, _now()))

@@ -5,7 +5,7 @@ Memory Tools - Long-term memory using RAG (embed + vector search).
 import uuid
 from datetime import datetime
 from registry.models import ToolDefinition
-from services import embedding, vectorstore
+from services import embedding, memory_bank, vectorstore
 
 
 # ============================================================
@@ -134,5 +134,43 @@ save_to_kb_tool = ToolDefinition(
 )
 
 
-ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool]
-EXECUTOR_KB_TOOLS = [save_to_kb_tool]
+# ============================================================
+# Tool 4 + 5: MEMORY BANK (fact theo công ty, gộp/sửa/xóa khi có briefing mới đã duyệt)
+# ============================================================
+
+def recall_memories(scope: str, query: str = "") -> dict:
+    return {"scope": scope, "facts": [m["text"] for m in memory_bank.recall(scope, query or None)]}
+
+
+recall_memories_tool = ToolDefinition(
+    name="recall_memories",
+    description="Facts remembered about one company (scope = its email domain), optionally ranked by a query.",
+    input_schema={
+        "type": "object",
+        "properties": {"scope": {"type": "string"}, "query": {"type": "string"}},
+        "required": ["scope"],
+    },
+    required_scopes=["memory:read"],
+    handler=recall_memories,
+)
+
+
+def remember_facts(scope: str, markdown: str, source: str) -> dict:
+    return {"scope": scope, "changes": memory_bank.remember(scope, markdown, source)}
+
+
+remember_facts_tool = ToolDefinition(
+    name="remember_facts",
+    description="Merge an approved briefing into the company's memory (create, update or delete facts).",
+    input_schema={
+        "type": "object",
+        "properties": {"scope": {"type": "string"}, "markdown": {"type": "string"}, "source": {"type": "string"}},
+        "required": ["scope", "markdown", "source"],
+    },
+    required_scopes=["kb:write"],  # chỉ executor sau khi người duyệt: dữ liệu chưa duyệt không thành memory
+    handler=remember_facts,
+)
+
+
+ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool, recall_memories_tool]
+EXECUTOR_KB_TOOLS = [save_to_kb_tool, remember_facts_tool]

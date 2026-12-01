@@ -71,10 +71,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(web.news_search_tool, "handler",
                         lambda query, max_results=5: {"results": [{"title": "Tin", "url": REAL_URL}]})
     monkeypatch.setattr(calendar.list_events_tool, "handler", lambda days_ahead=14, query=None: {"events": []})
-    monkeypatch.setattr(memory.search_memory_tool, "handler", lambda query, top_k=5: {"memories": []})
+    monkeypatch.setattr(memory.recall_memories_tool, "handler", lambda scope, query="": {"facts": []})
     sent, saved = [], []
     monkeypatch.setattr(email.send_email_tool, "handler", lambda **kw: sent.append(kw) or {"status": "sent"})
     monkeypatch.setattr(memory.save_to_kb_tool, "handler", lambda **kw: saved.append(kw) or {"status": "saved"})
+    monkeypatch.setattr(memory.remember_facts_tool, "handler", lambda **kw: saved.append(kw) or {"changes": []})
     gateway = LLMGateway()
     gateway.invoke = fake_invoke
     return NS(gateway=gateway, sent=sent, saved=saved)
@@ -122,6 +123,7 @@ def test_approve_sends_only_to_team_and_only_once(env):
     assert [m["to"] for m in env.sent] == ["team@ourcompany.vn"]
     assert all(a.endswith((".docx", ".pdf")) for a in env.sent[0]["attachments"])
     assert env.saved[0]["domain"] == "samsung.com"
+    assert env.saved[1]["scope"] == "samsung.com"  # memory gộp theo đúng scope Memory Agent đã đọc
 
     with pytest.raises(ValueError):
         orchestrator.decide(approval_id, "approve")

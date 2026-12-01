@@ -36,7 +36,7 @@ for _tool in EXECUTOR_EMAIL_TOOLS + EXECUTOR_KB_TOOLS + [export_report_tool]:
     EXECUTOR_REGISTRY.register(_tool)
 
 # Panel "Các agents đang có" trên Grafana: 7 agent của spec + chat + bộ phân loại của Security Harness.
-AGENT_NAMES = [*A.AGENT_KEYS, "human_approval", "chat", "security"]
+AGENT_NAMES = [*A.AGENT_KEYS, "human_approval", "chat", "security", "memory_bank"]
 for _name in AGENT_NAMES:
     agent_info.add(1, {"agent": _name, "model": LLM_MODEL})
     for _status in ("ok", "error"):  # series có sẵn từ 0: Grafana hiện "0 lỗi" thay vì trống
@@ -115,7 +115,8 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             web, fetched_urls, injection["web"] = web_f.result()
             company, meeting = company_f.result(), meeting_f.result()
 
-        memory = A.memory_agent(lead, web, company, run_id, gateway)
+        scope = domain or _slug(lead.company_name)  # khóa memory của công ty, executor dùng lại khi duyệt
+        memory = A.memory_agent(lead, web, company, scope, run_id, gateway)
         briefing = A.report_agent(lead, email, web, company, meeting, memory, gateway)
         removed = check_sources(briefing, fetched_urls)
         markdown, sources = render_markdown(briefing, lead, email, domain)
@@ -159,6 +160,7 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             "review": review.model_dump(),
             "web_notes": web.notes,
             "injection_rules": injection,
+            "scope": scope,
         })
         approval_counter.add(1, {"status": "pending"})
         return {"status": "pending_approval", "company": briefing.company_name, "approval_id": approval_id,
@@ -259,9 +261,12 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
                 "attachments": attachments,
             }, api_key=EXECUTOR_KEY, agent="approval_executor")
         if save_kb:
+            scope = payload.get("scope") or item["domain"] or _slug(item["company"])  # approval tạo trước khi có scope
             result["save_kb"] = EXECUTOR_REGISTRY.call("save_to_kb", {
-                "company": item["company"], "domain": item["domain"] or _slug(item["company"]),
-                "markdown": payload["markdown"],
+                "company": item["company"], "domain": scope, "markdown": payload["markdown"],
+            }, api_key=EXECUTOR_KEY, agent="approval_executor")
+            result["remember"] = EXECUTOR_REGISTRY.call("remember_facts", {
+                "scope": scope, "markdown": payload["markdown"], "source": f"approval:{approval_id}",
             }, api_key=EXECUTOR_KEY, agent="approval_executor")
 
         failed = [k for k, v in result.items() if isinstance(v, dict) and "error" in v]

@@ -163,20 +163,21 @@ def calendar_agent(lead: EmailLead, domain: str, run_id: str, gateway: LLMGatewa
 
 # ── 5. Memory Agent ──────────────────────────────────────────────────────────
 
-MEMORY_SYSTEM = f"""You are the Memory Agent. You get what the knowledge base remembers about a company (past
-briefings and notes) plus today's findings from the web and the CRM. Summarise the relevant history and point out
+MEMORY_SYSTEM = f"""You are the Memory Agent. You get the facts our memory keeps about a company (merged from
+briefings approved earlier) plus today's findings from the web and the CRM. Summarise the relevant history and point out
 contradictions between old and new information or between sources. If memory is empty, say there is no history.
 {UNTRUSTED_RULE}
 {VIETNAMESE}"""
 
 
-def memory_agent(lead: EmailLead, web: WebFindings, company: CompanyContext, run_id: str,
+def memory_agent(lead: EmailLead, web: WebFindings, company: CompanyContext, scope: str, run_id: str,
                  gateway: LLMGateway) -> MemoryNotes:
-    result = call_tool("memory", "search_memory", {"query": lead.company_name, "top_k": 3}, run_id)
-    memories = result.get("result", {}).get("memories", []) if "result" in result else []
+    # Chỉ fact của đúng công ty này (scope), không lẫn briefing của công ty khác có tên gần giống.
+    result = call_tool("memory", "recall_memories", {"scope": scope}, run_id)
+    facts = result.get("result", {}).get("facts", [])
     content = (
-        f"Company: {lead.company_name}\n\nKnowledge base results:\n"
-        + untrusted("kb", json.dumps(memories, ensure_ascii=False)[:6000] if memories else "(empty)")
+        f"Company: {lead.company_name}\n\nRemembered facts:\n"
+        + untrusted("kb", "\n".join(f"- {f}" for f in facts)[:6000] if facts else "(empty)")
         + "\n\nToday's web findings:\n" + untrusted("web", web.model_dump_json()[:6000])
         + "\n\nCRM:\n" + untrusted("crm", company.model_dump_json())
     )

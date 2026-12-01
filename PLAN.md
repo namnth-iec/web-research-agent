@@ -437,5 +437,11 @@ LLM-judge không chấm bằng chính câu trả lời mà không có nguồn. K
 - [ ] Diễn tập: seed inbox → run → approve → mail đến → xem trace trên Grafana; ProtonX gõ injection → bị chặn → counter tăng
 - [ ] Dự phòng: quay video demo; giữ sẵn kết quả eval tĩnh trong slide
 
+## Memory Bank tự dựng (01/12)
+- `services/memory_bank.py`: briefing đã duyệt → 1 lần gọi LLM so với mọi fact cùng scope (domain công ty) → create/update/delete; code bỏ thao tác sai (target không tồn tại, thiếu nội dung, đụng một fact 2 lần), ghi Qdrant + `memory_revisions` (SQLite) để khôi phục khi gộp sai; lock theo scope
+- Chỉ executor (`remember_facts`, scope `kb:write`) ghi sau khi người duyệt: email/web thô không thành memory (chống memory poisoning). Memory Agent đọc `recall_memories(scope)`: chỉ fact của đúng công ty
+- Chạy thật: briefing 1 tạo 3 fact (bỏ qua lịch họp), briefing 2 sửa CEO, giữ nguyên số nhân sự, thêm 2 fact mới. ~$0.0004/lần duyệt
+- Chưa làm: TTL, rollback tự động (revision đã có bản cũ)
+
 ## Not now
 Gmail OAuth/push (Pub/Sub) · Slack · CRM thật · alerting Grafana · named tunnel và domain riêng · nhiều user thật/đăng nhập · UI đẹp

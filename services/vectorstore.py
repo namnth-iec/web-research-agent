@@ -4,7 +4,7 @@ Vector Store Service - Qdrant for agent long-term memory.
 
 import uuid
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
+from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, PointIdsList, PointStruct, VectorParams
 
 from config import QDRANT_HOST, QDRANT_PORT, MEMORY_COLLECTION, EMBEDDING_DIM
 
@@ -43,17 +43,24 @@ def save_memory(text: str, embedding: list[float], metadata: dict = None, point_
     _get_client().upsert(collection_name=MEMORY_COLLECTION, points=[point])
 
 
-def search_memory(query_vector: list[float], top_k: int = 5) -> list[dict]:
+def _where(where: dict | None) -> Filter | None:
+    """{"scope": "fpt.com.vn", "category": "fact"} → mọi field phải khớp đúng."""
+    return Filter(must=[FieldCondition(key=k, match=MatchValue(value=v)) for k, v in where.items()]) if where else None
+
+
+def search_memory(query_vector: list[float], top_k: int = 5, where: dict | None = None) -> list[dict]:
     """Search memory by semantic similarity."""
     ensure_collection()
     results = _get_client().query_points(
         collection_name=MEMORY_COLLECTION,
         query=query_vector,
+        query_filter=_where(where),
         limit=top_k,
         with_payload=True,
     )
     return [
         {
+            "id": str(point.id),
             "text": point.payload.get("text", ""),
             "score": point.score,
             "metadata": {
@@ -64,11 +71,12 @@ def search_memory(query_vector: list[float], top_k: int = 5) -> list[dict]:
     ]
 
 
-def list_all_memories(limit: int = 100) -> list[dict]:
+def list_all_memories(limit: int = 100, where: dict | None = None) -> list[dict]:
     """List all stored memories."""
     ensure_collection()
     results = _get_client().scroll(
         collection_name=MEMORY_COLLECTION,
+        scroll_filter=_where(where),
         limit=limit,
         with_payload=True,
         with_vectors=False,
@@ -83,6 +91,11 @@ def list_all_memories(limit: int = 100) -> list[dict]:
         }
         for point in results[0]
     ]
+
+
+def delete_memories(ids: list[str]):
+    ensure_collection()
+    _get_client().delete(collection_name=MEMORY_COLLECTION, points_selector=PointIdsList(points=ids))
 
 
 def clear_memory():
