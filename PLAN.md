@@ -35,9 +35,9 @@ Mỗi sáng người dùng mở UI và thấy sẵn một bản briefing cho t�
 
 ## Việc user cần chuẩn bị (blocker cho Phase 2)
 
-- [ ] Một Gmail test: bật 2-Step Verification, tạo **App Password**, bật IMAP
-- [ ] Tavily API key
-- [ ] File JSON của Google service account. Hiện **không có `credentials.json`** ở thư mục gốc; cần bật Calendar API trong project GCP và share Google Calendar test cho email của service account
+- [x] Gmail + App Password (02/12: IMAP đăng nhập/đọc OK). Đang dùng **Gmail cá nhân**: "Đọc hộp thư" xử lý mọi email chưa đọc 24h qua
+- [x] Tavily API key
+- [x] `credentials.json` + calendar test "Lịch họp khách hàng" (service account chỉ có quyền **đọc**; event test tạo bằng tay)
 - [ ] Môi trường Python **3.11 hoặc 3.12** (conda `agent-class-agentops` như `start.ps1` gợi ý). Python 3.14 trên PATH chưa cài `opentelemetry-sdk`/exporter/instrumentation
 
 ## Lịch tổng
@@ -400,6 +400,11 @@ Không đặt label có cardinality cao (email, run_id) cho metric; những th�
 4. Gộp kết quả security (Phase 4) vào cùng báo cáo.
 5. Thêm nhóm case "email/website cài lệnh" (mẫu nhóm (f) của Đôla). Kết quả eval là **cổng deploy**: chưa đạt ngưỡng ở mục Verification thì không lên Phase 7.
 
+### Đã làm (02/12)
+- `eval/run_eval.py [case ...]`: 6 case qua `process_email` thật, DB/file vào `reports/eval/`. Bọc `A.web_research_agent`/`A.calendar_agent` để lấy website, evidence, lịch (payload không lưu). Viettel: file mẫu → DOCX thật → `file_reader`. Bosch: `decide(approve, send_email=False)` rồi `recall_memories`. LLM-judge 1 lần/case: claim có URL ↔ evidence + mức sẵn sàng 1–5. Xuất `eval/results/eval_<ts>.md/.csv`, gộp dòng security gần nhất, exit 1 nếu chưa qua cổng
+- Calendar test có event "Họp Samsung Electronics Vietnam (SEV) - QA automation" 14:00 09/12/2026 (hết hạn sau ngày đó: tạo lại cho demo)
+- **Blocker:** DeepSeek trả `402 Insufficient Balance`, chưa chạy được lần nào
+
 ### Verification
 - [ ] Chạy hết 6/6 case không crash; bảng kết quả khớp format của spec
 - [ ] Mục tiêu: độ đầy đủ ≥ 90%, độ mới ≥ 70%, thời gian ≤ 90 giây/case
@@ -424,6 +429,12 @@ LLM-judge không chấm bằng chính câu trả lời mà không có nguồn. K
 3. `cloudflared`: 2 quick tunnel (app :9004, Grafana :3300 trên host; host 3000 nhường cho app khác), lệnh theo Phase 0 (đã kiểm chứng ở bước 10 của Phase 1). Thêm `start-demo.ps1` in ra 2 URL.
    - Rủi ro: URL đổi mỗi lần khởi động lại; demo day phải bật trước và cập nhật link trong slide
 4. Slide 10 phút gồm: bài toán · cách giải · kiến trúc (sơ đồ Phase 3) · khó khăn · cách giải quyết · hướng phát triển. Chèn bảng eval và ảnh chụp Grafana/trace.
+
+### Đã làm (02/12, làm trước cổng eval vì không cần LLM)
+- `Dockerfile` (python 3.12-slim + font DejaVu), `.dockerignore`; compose profile `demo`: `app` (không publish cổng, env ghi đè QDRANT_HOST/OTEL/credentials), `tunnel-app`, `tunnel-grafana` (cloudflared 2026.11.2). `start-demo.ps1` bật và in 2 URL
+- Grafana: anonymous **Viewer**, tắt form đăng nhập + basic auth, `viewers_can_edit` để dùng Explore. Đã thử: lưu dashboard → 403, login admin/admin → bị từ chối
+- Đã chạy container app (chưa bật tunnel): health OK, font PDF, Calendar, Qdrant OK
+- Chưa làm: chạy tunnel thật, slide
 
 ### Verification
 - [ ] Từ máy hoặc mạng khác (4G) mở được 2 link; chạy được 1 pipeline end-to-end qua link public

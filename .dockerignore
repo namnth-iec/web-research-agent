@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+credentials*.json
+data
+reports
+graphify-out
+eval/results
+**/__pycache__
+.pytest_cache

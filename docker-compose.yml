@@ -58,15 +58,20 @@ services:
     image: grafana/grafana:10.4.3
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      # Public qua tunnel: khách chỉ xem. Không ai đăng nhập được (tắt form + basic auth, admin mặc định admin/admin
+      # vẫn nằm trong volume cũ); sửa dashboard bằng file provisioning. viewers_can_edit = được dùng Explore xem
+      # trace, sửa tạm trên trình duyệt nhưng không lưu được.
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=true
+      - GF_AUTH_BASIC_ENABLED=false
+      - GF_USERS_VIEWERS_CAN_EDIT=true
       - GF_FEATURE_TOGGLES_ENABLE=traceqlEditor
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "127.0.0.1:3300:3000"   # Grafana UI (anonymous Admin: chỉ mở trên máy này, không ra LAN); host 3300 để nhường 3000 cho Next
+      - "127.0.0.1:3300:3000"   # Grafana UI, chỉ localhost (public qua tunnel-grafana); host 3300 để nhường 3000 cho Next
     depends_on:
       - prometheus
       - tempo
@@ -79,6 +84,42 @@ services:
       - "127.0.0.1:6333:6333"   # chỉ localhost: Qdrant không có auth, không được public
     volumes:
       - qdrant-data:/qdrant/storage
+    restart: unless-stopped
+
+  # ── Demo public (profile demo): app trong container + 2 Cloudflare quick tunnel ──
+  # docker compose --profile demo up -d --build   (hoặc .\start-demo.ps1 để in ra 2 URL)
+  app:
+    build: .
+    profiles: ["demo"]
+    env_file: .env
+    environment:  # ghi đè giá trị localhost trong .env bằng tên service trong mạng compose
+      - QDRANT_HOST=qdrant
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - GOOGLE_SERVICE_ACCOUNT_FILE=/app/credentials.json
+    volumes:
+      - ./credentials.json:/app/credentials.json:ro
+      - ./data:/app/data
+      - ./reports:/app/reports
+    # Không publish 9004: chỉ cloudflared vào được, nên header CF-Connecting-IP (rate limit theo IP) không giả được
+    depends_on:
+      - qdrant
+      - otel-collector
+    restart: unless-stopped
+
+  tunnel-app:
+    image: cloudflare/cloudflared:2026.11.2
+    profiles: ["demo"]
+    command: tunnel --no-autoupdate --url http://app:9004
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  tunnel-grafana:
+    image: cloudflare/cloudflared:2026.11.2
+    profiles: ["demo"]
+    command: tunnel --no-autoupdate --url http://grafana:3000
+    depends_on:
+      - grafana
     restart: unless-stopped
 
 volumes:
