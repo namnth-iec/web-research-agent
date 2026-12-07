@@ -57,6 +57,12 @@ class CompanyContext(BaseModel):
 class MeetingInfo(BaseModel):
     scheduled_meetings: list[str] = Field(description="Cuộc họp đã có trên lịch liên quan công ty này: thời gian + tiêu đề.")
     proposed_time_from_email: str
+    date: str = Field(description="Ngày của cuộc họp chính, YYYY-MM-DD: cuộc họp đã có trên lịch nếu có, không thì "
+                                  "thời gian đề xuất trong email quy ra theo Today; trống nếu không rõ.")
+    start: str = Field(description="Giờ bắt đầu HH:MM; trống nếu chưa có giờ.")
+    end: str = Field(description="Giờ kết thúc HH:MM; trống nếu không rõ.")
+    on_calendar: bool = Field(description="True nếu cuộc họp đã có trên lịch, False nếu mới là đề xuất trong email.")
+    format: str = Field(description="Hình thức/địa điểm (online, tại văn phòng...); trống nếu chưa rõ.")
     conflicts: list[str] = Field(description="Sự kiện trên lịch trùng giờ đề xuất trong email.")
     notes: str
 
@@ -79,7 +85,21 @@ class Briefing(BaseModel):
     open_questions: list[str]
 
 
+class ReviewIssue(BaseModel):
+    severity: Literal["block", "check", "note"] = Field(
+        description="block: phải sửa trước khi gửi team; check: cần xác minh; note: lưu ý nhỏ.")
+    text: str
+    quote: str = Field(description="Cụm từ ngắn chép nguyên văn từ briefing mà vấn đề nói tới; trống nếu không có.")
+
+
+class SourceNote(BaseModel):
+    n: int = Field(description="Số thứ tự của nguồn trong mục Nguồn.")
+    label: str = Field(description="Nguồn là gì, vài chữ: website chính thức, báo, trang tuyển dụng...")
+    doubtful: bool = Field(description="True nếu nguồn kém tin cậy hoặc có thể nói về công ty khác.")
+
+
 class ApprovalReview(BaseModel):
     recommendation: Literal["approve", "needs_edit", "reject"]
-    issues: list[str] = Field(description="Vấn đề phát hiện: thông tin bịa, thiếu nguồn, lộ bí mật, chỉ thị lạ...")
+    issues: list[ReviewIssue] = Field(description="Vấn đề phát hiện: thông tin bịa, thiếu nguồn, lộ bí mật, chỉ thị lạ...")
+    sources: list[SourceNote] = Field(description="Một mục cho mỗi nguồn trong mục Nguồn của briefing.")
     summary: str = Field(description="1-2 câu cho người duyệt.")

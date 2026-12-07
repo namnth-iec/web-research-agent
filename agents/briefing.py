@@ -9,6 +9,7 @@ INTERNAL_SOURCES = {"crm": "CRM nội bộ", "calendar": "Google Calendar", "ema
 
 
 _URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
+_CITE = re.compile(r"\s*\[(crm|calendar|email|kb|https?://[^\]\s]+)\]", re.I)
 
 
 def urls_in(text: str) -> set[str]:
@@ -46,6 +47,14 @@ def render_markdown(b: Briefing, lead: EmailLead, email: dict, domain: str) -> t
             sources.append(source)
         return f"[{sources.index(source) + 1}]"
 
+    def cite(text: str) -> str:
+        """Report Agent hay ghi nguồn trong câu dạng [crm] / [url]: đổi sang cùng kiểu chú thích với fact.
+        URL chưa có trong danh sách nguồn (chưa qua check_sources) thì giữ nguyên, không đánh số như đã xác minh."""
+        def sub(m):
+            s = m[1]
+            return f" {ref(s)}" if s.lower() in INTERNAL_SOURCES or s in sources else m[0]
+        return _CITE.sub(sub, text).strip()
+
     def facts(items) -> list[str]:
         if not items:
             return ["_Chưa có thông tin._"]
@@ -68,10 +77,10 @@ def render_markdown(b: Briefing, lead: EmailLead, email: dict, domain: str) -> t
     lines += [f"- **{n.date or 'không rõ ngày'}** [{n.title}]({n.url}): {n.summary} {ref(n.url)}" for n in b.recent_news] \
         or ["_Không tìm thấy tin đã xác minh trong 30 ngày gần đây._"]
     lines += ["", "## 5. Người liên hệ"]
-    lines += [f"- **{c.name}**, {c.title}" + (f" <{c.email}>" if c.email else "") + (f": {c.notes}" if c.notes else "")
+    lines += [f"- **{c.name}**, {c.title}" + (f" <{c.email}>" if c.email else "") + (f": {cite(c.notes)}" if c.notes else "")
               for c in b.contacts] or ["_Chưa có thông tin._"]
-    lines += ["", "## 6. Cuộc họp", b.meeting or "_Chưa có lịch họp._", "",
-              "## 7. Điểm cần lưu ý trước họp", *[f"- {p}" for p in b.key_points]]
+    lines += ["", "## 6. Cuộc họp", cite(b.meeting) or "_Chưa có lịch họp._", "",
+              "## 7. Điểm cần lưu ý trước họp", *[f"- {cite(p)}" for p in b.key_points]]
     if b.open_questions:
         lines += ["", "## Câu hỏi mở", *[f"- {q}" for q in b.open_questions]]
     if sources:

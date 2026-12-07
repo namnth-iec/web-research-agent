@@ -37,7 +37,8 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
             result["send_email"] = call_tool(EXECUTOR, "send_email", {
                 "to": BRIEFING_RECIPIENT,  # cố định từ config: nội dung email/LLM không đổi được người nhận
                 "subject": f"[Briefing] {item['company']}: {payload['email_subject']}"[:200],
-                "body_markdown": payload["markdown"],
+                "body_markdown": (f"> **Ghi chú của người duyệt:** {' '.join(note.split())}\n\n" if note.strip() else "")
+                                 + payload["markdown"],
                 "attachments": attachments,
             })
         if save_kb:

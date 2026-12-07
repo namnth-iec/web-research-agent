@@ -104,23 +104,30 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
         exported = A.call_tool("report", "export_report",
                                {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(company_key)}"}, run_id)
 
-        flags, injected = scan_inputs(email, evidence, lead.suspicious_instructions)
-        flags += [f"Đã che secret / gỡ ảnh markdown trong briefing: {r}" for r in redacted]
+        # Cờ do code phát hiện, mức độ do code gán (cùng thang block/check/note với Approval Agent)
+        security, injected = scan_inputs(email, evidence, lead.suspicious_instructions)
+        flags = [{"severity": "block" if injected else "check", "text": f} for f in security]
+        flags += [{"severity": "note", "text": f"Đã che secret / gỡ ảnh markdown trong briefing: {r}"} for r in redacted]
         if not domain:
-            flags.append("Email từ hộp thư miễn phí: không xác minh được công ty qua domain, thông tin web có thể "
-                         "là công ty khác trùng tên")
+            flags.append({"severity": "check", "text": "Email từ hộp thư miễn phí: không xác minh được công ty qua "
+                                                       "domain, thông tin web có thể là công ty khác trùng tên"})
         if removed:
-            flags.append(f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật")
+            flags.append({"severity": "note", "text": f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật"})
         if "error" in exported:
-            flags.append(f"Xuất file lỗi: {exported['error'][:150]}")
-        review = A.approval_agent(markdown, flags, injected, gateway)
+            flags.append({"severity": "note", "text": f"Xuất file lỗi: {exported['error'][:150]}"})
+        review = A.approval_agent(markdown, [f["text"] for f in flags], injected, gateway)
 
         approval_id = app_db.create_approval(run_id, briefing.company_name, company_key, {
             "message_id": email["message_id"],
             "case": email.get("case"),
             "email_subject": email["subject"],
             "from_email": email["from_email"],
+            "free_mail": not domain,
+            "email_body": email["body"],
+            "attachments": email["attachments"],
             "lead": lead.model_dump(),
+            "crm_status": company.status,
+            "meeting": meeting.model_dump(),
             "briefing": briefing.model_dump(),
             "markdown": markdown,
             "files": exported.get("result", {}).get("files", {}),
@@ -128,6 +135,7 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             "fetched_url_count": len(fetched_urls),
             "removed_sources": removed,
             "flags": flags,
+            "injected": injected,
             "review": review.model_dump(),
             "web_notes": web.notes,
         })

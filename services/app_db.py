@@ -102,7 +102,8 @@ def create_approval(run_id: str, company: str, domain: str, payload: dict) -> in
 
 def get_approval(approval_id: int) -> dict | None:
     with closing(_conn()) as c:
-        return _row(c.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+        return _row(c.execute("SELECT a.*, r.trace_id FROM approvals a LEFT JOIN runs r ON r.id = a.run_id "
+                              "WHERE a.id = ?", (approval_id,)).fetchone())
 
 
 def list_approvals(status: str | None = None, limit: int = 50) -> list[dict]:
