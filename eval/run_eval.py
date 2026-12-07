@@ -139,7 +139,8 @@ def judge(claims: list[str], evidence: str, markdown: str, gateway: LLMGateway) 
     content = ("Claims:\n" + ("\n".join(f"{i}. {c}" for i, c in enumerate(claims, 1)) or "(none)")
                + "\n\nSOURCE CONTENT:\n" + untrusted("sources", evidence[:MAX_EVIDENCE] or "(no tool results)")
                + "\n\nFull briefing:\n" + untrusted("briefing", markdown))
-    j = structured_call("eval_judge", JUDGE_SYSTEM, content, Judgement, gateway, effort="low")
+    # Judge giữ effort mặc định: effort low trên DeepSeek tắt thinking (llm_gateway), làm đổi thước đo giữa các lần eval.
+    j = structured_call("eval_judge", JUDGE_SYSTEM, content, Judgement, gateway)
     ids = set(range(1, len(claims) + 1))
     ok = {c.claim_id for c in j.claims if c.supported} & ids
     bad = [f"{claims[c.claim_id - 1]} ({c.reason})" for c in j.claims if not c.supported and c.claim_id in ids]
