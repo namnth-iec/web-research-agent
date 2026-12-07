@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "306aa273-5a10-4cd9-9a31-46c29c207226",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\candidate.json",
+  "output": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\web-research-pipeline.html",
+  "specification": {
+    "sha256": "15d35b39169469624a04a33bd8cc35e6bbd3cfce455cfa2130347b12bd915ad7",
+    "bytes": 13715
+  },
+  "artifact": {
+    "sha256": "21206490dec9c8961840c4c636c2e1e46e459e9430b496fc7e7c62580f3a5f5f",
+    "bytes": 884461
+  }
+}

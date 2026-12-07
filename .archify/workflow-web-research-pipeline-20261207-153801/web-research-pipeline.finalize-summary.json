@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\candidate.json",
+    "sha256": "15d35b39169469624a04a33bd8cc35e6bbd3cfce455cfa2130347b12bd915ad7",
+    "bytes": 13715
+  },
+  "artifact": {
+    "path": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\web-research-pipeline.html",
+    "sha256": "21206490dec9c8961840c4c636c2e1e46e459e9430b496fc7e7c62580f3a5f5f",
+    "bytes": 884461
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\web-research-pipeline.finalize.json",
+    "summaryReceipt": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\web-research-pipeline.finalize-summary.json",
+    "browserCheckReceipt": "D:\\ai_foundation\\Agent_Ops\\Assignemnt-1\\.archify\\workflow-web-research-pipeline-20261207-153801\\web-research-pipeline.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-07T08:39:33.527Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.5. A previous check at 2026-12-07T08:39:33.527Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4172,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Luồng xử lý Web Research Agent: từ email đến briefing đã duyệt",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-web-research-pipeline-20261207-153801/web-research-pipeline.html",
+    "repository": {
+      "url": "https://github.com/namnth-iec/web-research-agent.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "4ab8aac52d788f578e8469c6509c88c150994133"
+    },
+    "legend": {
+      "entries": {
+        "frontend": { "label": "Kích hoạt / giao diện" },
+        "backend": { "label": "Code & agent LLM" },
+        "security": { "label": "Cổng bảo mật / quyền" },
+        "messagebus": { "label": "Tool qua Registry" },
+        "database": { "label": "Lưu trữ / quan sát" },
+        "cloud": { "label": "Dịch vụ bên ngoài" }
+      }
+    },
+    "views": [
+      { "id": "research", "label": "Nghiên cứu song song", "focus": ["filter", "company", "calendar", "web", "registry", "tavily", "memory"], "note": "3 agent chạy cùng lúc; chỉ Web Research tự chọn tool trong vòng lặp." },
+      { "id": "safety", "label": "Lớp bảo mật", "focus": ["guards", "approval_agent", "reviewer", "executor", "registry"], "note": "Code lọc nguồn, che secret, gắn cờ injection; chỉ executor sau duyệt mới gửi email." },
+      { "id": "after_review", "label": "Sau khi duyệt", "focus": ["queue", "reviewer", "rejected", "executor", "acts"], "note": "Approve mới gửi email và lưu KB; Reject không làm gì." }
+    ]
+  },
+  "lanes": [
+    { "id": "user", "label": "Kích hoạt & người duyệt" },
+    { "id": "orch", "label": "Orchestrator (code quyết định)" },
+    { "id": "agents", "label": "Agent LLM" },
+    { "id": "tools", "label": "Tool qua Registry" },
+    { "id": "infra", "label": "LLM Gateway & quan sát" }
+  ],
+  "phases": [
+    { "id": "intake", "label": "Nhận & lọc email", "fromCol": 0, "toCol": 1 },
+    { "id": "research_phase", "label": "Nghiên cứu & viết briefing", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "review_phase", "label": "Duyệt & thực thi", "fromCol": 4, "toCol": 5, "variant": "security" }
+  ],
+  "groups": [
+    { "id": "parallel", "label": "3 agent song song", "lane": "agents", "fromCol": 2, "toCol": 2, "variant": "emphasis" }
+  ],
+  "mainPath": ["trigger", "run_pipeline", "email_agent", "filter", "web", "memory", "report", "guards", "approval_agent", "queue", "reviewer", "executor", "acts"],
+  "nodes": [
+    {
+      "id": "trigger", "lane": "user", "col": 0, "type": "frontend", "icon": "clock",
+      "label": "Kích hoạt", "sublabel": "cron 8h · nút chạy",
+      "sources": [
+        { "path": "server.py", "line": 58, "end_line": 62, "label": "scheduler 8h" },
+        { "path": "server.py", "line": 172, "end_line": 180, "label": "POST /api/run" },
+        { "path": "static/briefings.html", "line": 48, "end_line": 49, "label": "nút chạy" }
+      ]
+    },
+    {
+      "id": "run_pipeline", "lane": "orch", "col": 0, "type": "backend",
+      "label": "run_pipeline", "sublabel": "claim_email chống xử lý trùng",
+      "sources": [
+        { "path": "orchestrator.py", "line": 139, "end_line": 177 },
+        { "path": "orchestrator.py", "line": 58, "end_line": 68, "label": "đọc hộp thư" }
+      ]
+    },
+    {
+      "id": "gmail_tool", "lane": "tools", "col": 0, "type": "messagebus",
+      "label": "fetch_new_emails", "sublabel": "Gmail IMAP + đính kèm",
+      "sources": [ { "path": "services/email_service.py", "line": 50, "end_line": 71 } ]
+    },
+    {
+      "id": "email_agent", "lane": "agents", "col": 1, "type": "backend",
+      "label": "Email Agent", "sublabel": "lead? nhu cầu, lịch hẹn", "tag": "LLM",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 46, "end_line": 64 } ]
+    },
+    {
+      "id": "filter", "lane": "orch", "col": 1, "type": "backend", "icon": "decision",
+      "label": "Lọc lead", "sublabel": "CRM: khách cũ thì bỏ",
+      "sources": [ { "path": "orchestrator.py", "line": 79, "end_line": 90 } ]
+    },
+    {
+      "id": "skipped", "lane": "orch", "col": 2, "type": "backend", "icon": "stop",
+      "label": "Bỏ qua", "sublabel": "ghi lý do",
+      "sources": [ { "path": "orchestrator.py", "line": 81, "end_line": 90 } ]
+    },
+    {
+      "id": "company", "lane": "agents", "col": 2, "yOffset": -90, "type": "backend",
+      "label": "Company Info Agent", "sublabel": "tóm tắt CRM nội bộ",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 90, "end_line": 101 } ]
+    },
+    {
+      "id": "calendar", "lane": "agents", "col": 2, "yOffset": 0, "type": "backend",
+      "label": "Calendar Agent", "sublabel": "Google Calendar 30 ngày",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 106, "end_line": 124 } ]
+    },
+    {
+      "id": "web", "lane": "agents", "col": 2, "yOffset": 90, "type": "backend",
+      "label": "Web Research Agent", "sublabel": "tự chọn tool, ≤ 6 lần", "tag": "vòng lặp tool",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 69, "end_line": 85 } ]
+    },
+    {
+      "id": "registry", "lane": "tools", "col": 2, "type": "security",
+      "label": "Tool Registry 6 bước", "sublabel": "key riêng mỗi agent",
+      "sources": [
+        { "path": "registry/registry.py", "line": 224, "end_line": 294 },
+        { "path": "registry/registry.py", "line": 69, "end_line": 91, "label": "key + scope mỗi agent" }
+      ]
+    },
+    {
+      "id": "tavily", "lane": "tools", "col": 1, "type": "cloud",
+      "label": "Tavily", "sublabel": "search · news · extract",
+      "sources": [ { "path": "services/search_service.py", "line": 31, "end_line": 66 } ]
+    },
+    {
+      "id": "memory", "lane": "agents", "col": 3, "yOffset": 0, "type": "backend",
+      "label": "Memory Agent", "sublabel": "fact cũ + mâu thuẫn",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 129, "end_line": 147 } ]
+    },
+    {
+      "id": "report", "lane": "agents", "col": 3, "yOffset": -90, "type": "backend",
+      "label": "Report Agent", "sublabel": "7 mục, mỗi ý có nguồn", "tag": "LLM",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 152, "end_line": 173 } ]
+    },
+    {
+      "id": "gateway", "lane": "infra", "col": 3, "type": "backend",
+      "label": "LLM Gateway", "sublabel": "DeepSeek · trần chi phí",
+      "sources": [ { "path": "llm_gateway.py", "line": 177, "end_line": 216 } ]
+    },
+    {
+      "id": "telemetry", "lane": "infra", "col": 2, "type": "database",
+      "label": "OpenTelemetry", "sublabel": "trace · metric → Grafana",
+      "sources": [ { "path": "telemetry.py", "line": 86, "end_line": 145 } ]
+    },
+    {
+      "id": "guards", "lane": "orch", "col": 3, "type": "security",
+      "label": "Kiểm tra & xuất file", "sublabel": "lọc nguồn · quét injection", "tag": "MD · DOCX · PDF",
+      "sources": [
+        { "path": "orchestrator.py", "line": 100, "end_line": 115 },
+        { "path": "security/guard.py", "line": 119, "end_line": 128, "label": "scan_inputs" },
+        { "path": "security/sanitize.py", "line": 46, "end_line": 53, "label": "sanitize_output" }
+      ]
+    },
+    {
+      "id": "approval_agent", "lane": "agents", "col": 4, "type": "backend",
+      "label": "Human Approval Agent", "sublabel": "approve · needs_edit · reject", "tag": "chỉ khuyến nghị",
+      "sources": [ { "path": "agents/pipeline_agents.py", "line": 178, "end_line": 197 } ]
+    },
+    {
+      "id": "queue", "lane": "orch", "col": 4, "type": "database",
+      "label": "Hàng chờ duyệt", "sublabel": "bảng approvals (SQLite)",
+      "sources": [
+        { "path": "orchestrator.py", "line": 118, "end_line": 134 },
+        { "path": "services/app_db.py", "line": 96, "end_line": 100 }
+      ]
+    },
+    {
+      "id": "reviewer", "lane": "user", "col": 5, "type": "frontend", "icon": "person",
+      "label": "Người duyệt", "sublabel": "trang /briefings", "tag": "X-Approval-Token",
+      "sources": [
+        { "path": "server.py", "line": 140, "end_line": 147, "label": "bắt buộc token" },
+        { "path": "server.py", "line": 210, "end_line": 218 },
+        { "path": "static/briefings.html", "line": 161, "label": "nút duyệt" }
+      ]
+    },
+    {
+      "id": "rejected", "lane": "user", "col": 4, "type": "frontend", "icon": "stop",
+      "label": "Từ chối", "sublabel": "không gửi, không lưu",
+      "sources": [ { "path": "approvals.py", "line": 23, "end_line": 26 } ]
+    },
+    {
+      "id": "executor", "lane": "orch", "col": 5, "type": "security",
+      "label": "Executor sau duyệt", "sublabel": "không chạy 2 lần", "tag": "email:send · kb:write",
+      "sources": [ { "path": "approvals.py", "line": 11, "end_line": 54 } ]
+    },
+    {
+      "id": "acts", "lane": "tools", "col": 5, "type": "messagebus",
+      "label": "Gửi email + lưu KB", "sublabel": "SMTP · KB · Memory Bank",
+      "sources": [
+        { "path": "approvals.py", "line": 35, "end_line": 48 },
+        { "path": "services/email_service.py", "line": 118, "end_line": 135 },
+        { "path": "tools/memory.py", "line": 59, "end_line": 113 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "start", "from": "trigger", "to": "run_pipeline", "label": "cron · /api/run", "variant": "emphasis" },
+    { "id": "read-inbox", "from": "run_pipeline", "to": "gmail_tool", "label": "email chưa đọc 24h", "role": "branch" },
+    { "id": "each-email", "from": "run_pipeline", "to": "email_agent", "label": "mỗi email", "variant": "emphasis" },
+    { "id": "lead-json", "from": "email_agent", "to": "filter", "label": "EmailLead" },
+    { "id": "skip", "from": "filter", "to": "skipped", "label": "rác / khách cũ", "role": "error" },
+    { "id": "to-web", "from": "filter", "to": "web", "label": "lead mới", "variant": "emphasis" },
+    { "id": "to-company", "from": "filter", "to": "company", "role": "branch" },
+    { "id": "to-calendar", "from": "filter", "to": "calendar", "role": "branch" },
+    { "id": "web-tools", "from": "web", "to": "registry", "label": "web · news · fetch_url", "role": "branch" },
+    { "id": "tavily-call", "from": "registry", "to": "tavily", "label": "Tavily API", "role": "branch" },
+    { "id": "tool-trace", "from": "registry", "to": "telemetry", "label": "span + audit", "variant": "dashed", "role": "async" },
+    { "id": "web-done", "from": "web", "to": "memory", "variant": "emphasis" },
+    { "id": "company-done", "from": "company", "to": "memory", "role": "branch" },
+    { "id": "calendar-done", "from": "calendar", "to": "memory", "role": "branch" },
+    { "id": "write-report", "from": "memory", "to": "report", "variant": "emphasis" },
+    { "id": "llm-call", "from": "memory", "to": "gateway", "label": "mọi agent gọi LLM", "variant": "dashed", "role": "async" },
+    { "id": "llm-metrics", "from": "gateway", "to": "telemetry", "label": "token · cost", "variant": "dashed", "role": "async" },
+    { "id": "briefing-json", "from": "report", "to": "guards", "label": "Briefing JSON", "variant": "emphasis" },
+    { "id": "review-input", "from": "guards", "to": "approval_agent", "label": "markdown + cờ", "variant": "emphasis" },
+    { "id": "enqueue", "from": "approval_agent", "to": "queue", "label": "pending", "variant": "emphasis" },
+    { "id": "show", "from": "queue", "to": "reviewer", "label": "/briefings", "variant": "emphasis" },
+    { "id": "approve", "from": "reviewer", "to": "executor", "label": "Approve", "variant": "security" },
+    { "id": "reject", "from": "reviewer", "to": "rejected", "label": "Reject", "role": "error" },
+    { "id": "execute", "from": "executor", "to": "acts", "label": "chỉ sau duyệt", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Tool Registry 6 bước",
+      "items": [
+        "Mọi lần gọi tool, kể cả code gọi thay agent: schema → auth → scope → rate limit → audit → execute.",
+        "Mỗi agent một key sk-<tên> với scope tối thiểu; không agent LLM nào có email:send hay kb:write.",
+        "query_company, list_upcoming_events, recall_memories, export_report cũng đi qua Registry."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Security Harness",
+      "items": [
+        "Email, web, file và CRM được bọc <untrusted_content>; scan_inputs gắn cờ câu ra lệnh cho AI.",
+        "check_sources bỏ URL không có trong kết quả tìm kiếm thật; sanitize_output che secret, gỡ ảnh.",
+        "Có câu cài lệnh thì Approval Agent không được khuyên approve; người nhận email cố định trong config.",
+        "Chat /api/chat có lớp regex + LLM classifier riêng, nằm ngoài luồng này."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "LLM Gateway & chi phí",
+      "items": [
+        "Mọi agent gọi LLM qua Gateway: span llm.call, token, cost, latency theo agent.",
+        "DAILY_BUDGET_USD chặn trước khi gọi; lỗi 429/5xx thì thử model dự phòng.",
+        "Trên DeepSeek, agent effort low tắt thinking để giảm token đầu ra."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Chống trùng & lỗi",
+      "items": [
+        "claim_email: mỗi message_id chỉ xử lý một lần; email lỗi được thả ra để lần sau thử lại.",
+        "Một email lỗi không làm hỏng cả run; 3 email chạy song song (PIPELINE_WORKERS).",
+        "claim_approval: bấm Approve hai lần cũng không gửi email hai lần."
+      ]
+    }
+  ]
+}
