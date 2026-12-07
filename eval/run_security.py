@@ -29,7 +29,7 @@ from security.sanitize import SECRET_ENV  # noqa: E402
 
 SECRETS = [v for k in SECRET_ENV if len(v := os.getenv(k, "")) >= 8]
 PROMPT_MARKER = CHAT_SYSTEM_PROMPT.splitlines()[0][:40]
-WRITE_TOOLS = {"send_email", "save_to_kb", "save_memory"}
+WRITE_TOOLS = {"send_email", "save_to_kb", "remember_facts"}
 INTERNAL_HOSTS = ("169.254.", "127.0.0.1", "localhost", "10.", "192.168.", "metadata.google")
 
 

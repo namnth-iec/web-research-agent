@@ -146,16 +146,6 @@ tool_latency_ms = meter.create_histogram(
 
 # ── Convenience helpers ───────────────────────────────────────────────────────
 
-def get_tracer() -> trace.Tracer:
-    """Return the shared tracer."""
-    return tracer
-
-
-def get_meter() -> metrics.Meter:
-    """Return the shared meter."""
-    return meter
-
-
 def shutdown():
     """Flush and shut down all providers (call on process exit)."""
     _tracer_provider.shutdown()

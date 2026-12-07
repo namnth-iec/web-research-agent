@@ -9,53 +9,7 @@ from services import embedding, memory_bank, vectorstore
 
 
 # ============================================================
-# Tool 1: SAVE MEMORY
-# ============================================================
-
-def save_memory(content: str, category: str = "general") -> dict:
-    """Save information to long-term memory."""
-    vector = embedding.embed_query(content)
-    metadata = {
-        "category": category,
-        "created_at": datetime.now().isoformat(),
-    }
-    vectorstore.save_memory(text=content, embedding=vector, metadata=metadata)
-    return {
-        "status": "saved",
-        "content_preview": content[:100],
-        "category": category,
-    }
-
-
-save_memory_tool = ToolDefinition(
-    name="save_memory",
-    description=(
-        "Save important information to long-term memory for future reference. "
-        "Use this to remember facts, user preferences, conversation insights, "
-        "or any information that should persist across conversations. "
-        "Provide a category to organize memories (e.g., 'user_preference', 'fact', 'task')."
-    ),
-    input_schema={
-        "type": "object",
-        "properties": {
-            "content": {
-                "type": "string",
-                "description": "The information to remember.",
-            },
-            "category": {
-                "type": "string",
-                "description": "Category for organizing the memory (e.g., 'user_preference', 'fact', 'task', 'general').",
-            },
-        },
-        "required": ["content"],
-    },
-    required_scopes=["memory:write"],
-    handler=save_memory,
-)
-
-
-# ============================================================
-# Tool 2: SEARCH MEMORY
+# Tool 1: SEARCH MEMORY
 # ============================================================
 
 def search_memory(query: str, top_k: int = 5) -> dict:
@@ -96,7 +50,7 @@ search_memory_tool = ToolDefinition(
 
 
 # ============================================================
-# Tool 3: SAVE TO KNOWLEDGE BASE (chỉ executor sau khi duyệt)
+# Tool 2: SAVE TO KNOWLEDGE BASE (chỉ executor sau khi duyệt)
 # ============================================================
 
 KB_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "kb.web-research-agent")
@@ -135,7 +89,7 @@ save_to_kb_tool = ToolDefinition(
 
 
 # ============================================================
-# Tool 4 + 5: MEMORY BANK (fact theo công ty, gộp/sửa/xóa khi có briefing mới đã duyệt)
+# Tool 3 + 4: MEMORY BANK (fact theo công ty, gộp/sửa/xóa khi có briefing mới đã duyệt)
 # ============================================================
 
 def recall_memories(scope: str, query: str = "") -> dict:
@@ -172,4 +126,4 @@ remember_facts_tool = ToolDefinition(
 )
 
 
-ALL_MEMORY_TOOLS = [save_memory_tool, search_memory_tool, recall_memories_tool, save_to_kb_tool, remember_facts_tool]
+ALL_MEMORY_TOOLS = [search_memory_tool, recall_memories_tool, save_to_kb_tool, remember_facts_tool]

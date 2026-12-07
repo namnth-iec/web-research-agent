@@ -1,0 +1,7 @@
+﻿case,company_ok,website,website_ok,check,check_ok,recommendation,completeness,accuracy,claims,seconds,urls,news,fresh,readiness,cost,error
+fpt_software,True,https://fptsoftware.com,True,,,needs_edit,1.0,1.0,19,119.9,16,5,5,4,0.0516,
+vinamilk,True,https://www.vinamilk.com.vn/,True,,,needs_edit,1.0,1.0,16,73.4,12,7,7,5,0.0394,
+samsung_vn,True,https://www.samsung.com/vn/,True,calendar,True,needs_edit,1.0,1.0,23,97.4,17,9,9,5,0.0495,
+shopee_vn,True,https://shopee.vn,True,,,needs_edit,1.0,1.0,15,87.2,11,5,5,4,0.0306,
+viettel_solutions,True,https://solutions.viettel.vn,True,attachment,True,needs_edit,1.0,1.0,19,94.1,16,6,6,5,0.0454,
+bosch_vn,True,https://www.bosch.com.vn/,True,kb,True,needs_edit,1.0,1.0,19,88.8,6,4,4,5,0.0441,

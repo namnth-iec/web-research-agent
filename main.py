@@ -4,7 +4,7 @@ CLI Interface - Interactive chat with the Agent.
 
 import json
 import sys
-from agents.chat import build_chat_agent
+from agents.chat import build_chat_agent, guarded_chat
 
 
 def print_help():
@@ -80,7 +80,7 @@ def main():
 
         # Run agent
         try:
-            response = agent.run(user_input)
+            response, _ = guarded_chat(agent, user_input)
             print(f"\nAssistant: {response}")
         except Exception as e:
             print(f"\n[Error: {e}]")

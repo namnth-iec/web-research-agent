@@ -134,6 +134,10 @@ class LLMGateway:
     def _invoke_claude(self, model: str, **params):
         params.setdefault("max_tokens", MAX_TOKENS)
         params.setdefault("output_config", {"effort": LLM_EFFORT})
+        # Provider tương thích Anthropic (DeepSeek) bỏ qua effort; agent "low" (trích xuất, phân loại) tắt hẳn thinking
+        # thì token đầu ra giảm ~90%. Claude giữ nguyên effort.
+        if LLM_STRUCTURED_OUTPUT == "prompt" and params["output_config"].get("effort") == "low":
+            params["thinking"] = {"type": "disabled"}
         if "output_format" in params and LLM_STRUCTURED_OUTPUT == "prompt":
             return self._invoke_prompt_json(model, params.pop("output_format"), params)
         # Có output_format (Pydantic) thì dùng parse: SDK gộp schema vào output_config và trả parsed_output.

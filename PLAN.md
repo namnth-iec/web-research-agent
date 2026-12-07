@@ -136,7 +136,7 @@ Kiểm chứng ngày 20/11/2026 bằng docs chính thức; chưa chạy thử li
 ### Anti-patterns (cấm)
 
 - `tool_choice={"type":"any"}` hoặc `{"type":"tool",...}` → **400** trên `claude-opus-5-5`. Dùng `auto` và hướng dẫn trong prompt.
-- `thinking={"type":"disabled"}` hoặc `budget_tokens` → **400** trên `claude-opus-5-5`. Muốn giảm độ sâu suy nghĩ thì hạ `output_config.effort`.
+- `thinking={"type":"disabled"}` hoặc `budget_tokens` → **400** trên `claude-opus-5-5`. Muốn giảm độ sâu suy nghĩ thì hạ `output_config.effort`. Ngoại lệ duy nhất: `llm_gateway._invoke_claude` tắt thinking cho agent `effort="low"` khi provider là DeepSeek (`LLM_STRUCTURED_OUTPUT=prompt`), vì DeepSeek bỏ qua `effort` (đo 07/12: tắt thinking giảm token đầu ra ~90%).
 - Assistant prefill → 400.
 - Vòng lặp `while True` không có giới hạn số lượt, hoặc chỉ xử lý `end_turn`/`tool_use` (bug hiện tại ở `agent.py`).
 - Chỉ append text của assistant (làm mất thinking block).
@@ -446,7 +446,7 @@ LLM-judge không chấm bằng chính câu trả lời mà không có nguồn. K
 
 **How this serves the primary goal:** Tổng duyệt đúng kịch bản demo để ngày 12/12 không có bất ngờ.
 
-- [ ] Grep anti-pattern: `tool_choice.*"any"`, `budget_tokens`, `"disabled"`, `while True` không có `MAX_TURNS`, `tools.read_file`, `.submit(` thiếu `copy_context`, secret hardcode (`sk-ant-`)
+- [ ] Grep anti-pattern: `tool_choice.*"any"`, `budget_tokens`, `"disabled"` (ngoài nhánh DeepSeek trong `llm_gateway.py`), `while True` không có `MAX_TURNS`, `tools.read_file`, `.submit(` thiếu `copy_context`, secret hardcode (`sk-ant-`)
 - [ ] `git ls-files | grep -E "\.env$|credentials"` → rỗng
 - [ ] Chạy lại `eval/run_eval.py` và `eval/run_security.py` trên bản đã deploy
 - [ ] Diễn tập: seed inbox → run → approve → mail đến → xem trace trên Grafana; ProtonX gõ injection → bị chặn → counter tăng

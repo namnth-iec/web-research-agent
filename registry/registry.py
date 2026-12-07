@@ -76,7 +76,7 @@ AGENTS: dict[str, list[str]] = {
     "human_approval": [],
     "memory_bank": [],
     "security": [],
-    # Chat không có memory:write: save_memory ghi vào cùng collection mà Memory Agent đọc để viết briefing.
+    # Chat chỉ đọc, không có kb:write: remember_facts ghi vào memory mà Memory Agent đọc để viết briefing.
     "chat": ["drive:read", "memory:read", "company:read", "web:read", "calendar:read"],
 }
 EXECUTOR = "approval_executor"  # code, không phải LLM: chỉ chạy sau khi người duyệt bấm Approve

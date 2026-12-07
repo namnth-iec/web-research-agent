@@ -6,7 +6,7 @@ import anthropic
 import pytest
 
 import llm_gateway
-from agent import MAX_TURNS, Agent, AgentError
+from agent import MAX_TURNS, Agent, AgentError, structured_call
 from llm_gateway import LLMGateway, calc_cost
 from registry import registry as registry_module
 from registry.models import ToolDefinition
@@ -167,6 +167,19 @@ def test_prompt_json_gives_up_after_retry(monkeypatch):
     agent = Agent("t", "sys", [], gateway=_prompt_gateway(monkeypatch, client), output_format=_Lead)
     with pytest.raises(AgentError, match="JSON"):
         agent.run("hi")
+
+
+def test_low_effort_disables_thinking_only_on_prompt_providers(monkeypatch):
+    client = _FakeClient('{"company": "A"}', '{"company": "B"}')
+    gateway = _prompt_gateway(monkeypatch, client)
+    structured_call("t", "sys", "x", _Lead, gateway, effort="low")
+    structured_call("t", "sys", "x", _Lead, gateway)  # report agent: effort mặc định, giữ thinking
+    assert client.calls[0]["thinking"] == {"type": "disabled"} and "thinking" not in client.calls[1]
+    monkeypatch.setattr(llm_gateway, "LLM_STRUCTURED_OUTPUT", "native")
+    claude = NS(calls=[])
+    claude.messages = NS(parse=lambda **p: claude.calls.append(p) or reply("end_turn", text("{}")))
+    LLMGateway(client=claude).create(agent="t", messages=[], output_format=_Lead, output_config={"effort": "low"})
+    assert "thinking" not in claude.calls[0]
 
 
 def test_custom_price_for_unknown_model(monkeypatch):

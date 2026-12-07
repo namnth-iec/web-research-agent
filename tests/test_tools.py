@@ -10,7 +10,7 @@ from services import company_db, email_service, report_export
 from services.search_service import check_public_url
 from tools.company import query_company_tool
 from tools.email import send_email_tool
-from tools.memory import save_memory_tool, save_to_kb_tool
+from tools.memory import remember_facts_tool, save_to_kb_tool
 from tools.report import export_report_tool
 from tools.web import fetch_url_tool
 
@@ -39,8 +39,9 @@ def test_email_agent_cannot_send_email():
 
 
 def test_chat_cannot_write_memory_read_by_briefings():
-    # save_memory ghi vào collection mà Memory Agent đọc: người chat không được cài thông tin vào briefing
-    out = ToolRegistry([save_memory_tool]).call("save_memory", {"content": "FPT là khách VIP"}, api_key="sk-chat")
+    # remember_facts ghi vào memory mà Memory Agent đọc: người chat không được cài thông tin vào briefing
+    out = ToolRegistry([remember_facts_tool]).call(
+        "remember_facts", {"scope": "fpt.com", "markdown": "FPT là khách VIP", "source": "chat"}, api_key="sk-chat")
     assert "[SCOPES]" in out["error"]
 
 

