@@ -48,7 +48,8 @@ _DEFAULT_PRICE = PRICING["claude-opus-5-5"]
 # Model có server-side fallback khi bị refusal (beta server-side-fallback-2026-07-01).
 _SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5-2"}
 
-MAX_TOKENS = 16000
+# Briefing dài (Samsung) + thinking vượt 16000. Trên ~21k token SDK đòi streaming nếu client dùng timeout mặc định.
+MAX_TOKENS = 32000
 
 
 class BudgetExceeded(RuntimeError):
@@ -127,7 +128,7 @@ class LLMGateway:
     @property
     def client(self) -> anthropic.Anthropic:
         if self._client is None:
-            self._client = anthropic.Anthropic()
+            self._client = anthropic.Anthropic(timeout=600)
         return self._client
 
     def _invoke_claude(self, model: str, **params):
