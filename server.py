@@ -18,13 +18,14 @@ from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
-from agent import Agent
 from agents.chat import build_chat_agent, guarded_chat
 from approvals import decide
-from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED, model_for
+from config import (APPROVAL_TOKEN, CHAT_HISTORY_MESSAGES, CHAT_RATE_PER_MIN, CHAT_RETENTION_DAYS, RUN_RATE_PER_MIN,
+                    SCHEDULE_HOUR, SCHEDULER_ENABLED, model_for)
 from llm_gateway import BudgetExceeded
 from orchestrator import load_sample_emails, run_pipeline
 from registry import AGENTS
+from registry import registry as registry_module
 from registry.registry import RateLimiter
 from services import app_db
 from telemetry import agent_info, agent_requests, security_events
@@ -69,26 +70,16 @@ app = FastAPI(title="Web Research Agent", lifespan=lifespan)
 FastAPIInstrumentor.instrument_app(app)  # auto-trace every HTTP request
 # Không bật CORS: UI chạy cùng origin; CORS "*" cho phép mọi website gọi /api/chat từ trình duyệt người dùng.
 
-# Per-session agents (keyed by session_id)
-sessions: dict[str, Agent] = {}
-
-
-def get_agent(session_id: str) -> Agent:
-    if session_id not in sessions:
-        sessions[session_id] = build_chat_agent()
-    return sessions[session_id]
-
-
 # ---- API Models ----
 
 class ChatRequest(BaseModel):
-    session_id: str = "default"
+    session_id: str = Field("default", max_length=100)
     # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
     message: str = Field(max_length=4000)
 
 
 class ClearRequest(BaseModel):
-    session_id: str = "default"
+    session_id: str = Field("default", max_length=100)
 
 
 class ChatResponse(BaseModel):
@@ -103,10 +94,14 @@ class ChatResponse(BaseModel):
 def chat(req: ChatRequest, request: Request):
     check_rate(chat_limiter, client_ip(request), "chat")
     try:
-        agent = get_agent(req.session_id)
+        # Mỗi lượt dựng agent mới từ DB (mẫu Đôla): restart không mất hội thoại, RAM không phình theo số session,
+        # và chỉ gửi lại CHAT_HISTORY_MESSAGES tin text nên chi phí mỗi câu không tăng dần theo độ dài hội thoại.
+        agent = build_chat_agent()
+        agent.conversation_history = app_db.recent_chat(req.session_id, CHAT_HISTORY_MESSAGES)
         response, verdict = guarded_chat(agent, req.message)
-        if verdict.blocked:
+        if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
             return ChatResponse(response=response, blocked=True)
+        app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS)
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
@@ -124,10 +119,8 @@ def chat(req: ChatRequest, request: Request):
 
 @app.post("/api/clear")
 def clear_session(req: ClearRequest):
-    session_id = req.session_id or "default"
-    if session_id in sessions:
-        sessions[session_id].clear_history()
-    return {"status": "cleared", "session_id": session_id}
+    app_db.clear_chat(req.session_id)
+    return {"status": "cleared", "session_id": req.session_id}
 
 
 @app.get("/api/health")
@@ -148,10 +141,9 @@ def require_token(x_approval_token: str | None = Header(None)):
 
 
 @app.get("/api/audit", dependencies=[Depends(require_token)])
-def get_audit(session_id: str = "default"):
+def get_audit():
     # Audit log dùng chung mọi session và chứa nội dung briefing (tham số send_email/save_to_kb)
-    agent = get_agent(session_id)
-    return {"audit_log": agent.get_audit_log()}
+    return {"audit_log": registry_module.AUDIT_LOG}
 
 
 class RunRequest(BaseModel):

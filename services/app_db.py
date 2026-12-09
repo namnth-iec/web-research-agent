@@ -1,10 +1,10 @@
-"""Trạng thái pipeline (SQLite): runs, email đã xử lý (idempotent), hàng chờ duyệt."""
+"""Trạng thái app (SQLite): runs, email đã xử lý (idempotent), hàng chờ duyệt, lịch sử chat, chi phí LLM theo ngày."""
 
 import json
 import os
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 APP_DB_PATH = os.getenv("APP_DB_PATH", "data/app.db")
 
@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS approvals (
     payload_json TEXT, status TEXT DEFAULT 'pending', reviewer_note TEXT, result_json TEXT,
     created_at TEXT, decided_at TEXT
 );
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, text TEXT, created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
+CREATE TABLE IF NOT EXISTS llm_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL);
 """
 
 
@@ -136,3 +141,39 @@ def add_memory_revision(memory_id: str, scope: str, action: str, fact: str, prev
     with closing(_conn()) as c, c:
         c.execute("INSERT INTO memory_revisions (memory_id, scope, action, fact, previous, source, created_at) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?)", (memory_id, scope, action, fact, previous, source, _now()))
+
+
+def recent_chat(session_id: str, limit: int) -> list[dict]:
+    """`limit` tin gần nhất (cũ trước) dạng message của LLM. Chỉ text: kết quả tool của lượt cũ không gửi lại."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT role, text FROM chat_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                         (session_id, limit)).fetchall()
+    messages = [{"role": r["role"], "content": r["text"]} for r in reversed(rows)]
+    return messages[1:] if messages and messages[0]["role"] == "assistant" else messages  # LLM cần bắt đầu bằng user
+
+
+def save_chat(session_id: str, question: str, answer: str, retention_days: int):
+    """Lưu một lượt hỏi đáp và xoá tin cũ hơn retention_days (chat có thể chứa dữ liệu khách)."""
+    now = _now()
+    cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    with closing(_conn()) as c, c:
+        c.executemany("INSERT INTO chat_messages (session_id, role, text, created_at) VALUES (?, ?, ?, ?)",
+                      [(session_id, "user", question, now), (session_id, "assistant", answer, now)])
+        c.execute("DELETE FROM chat_messages WHERE created_at < ?", (cutoff,))
+
+
+def clear_chat(session_id: str):
+    with closing(_conn()) as c, c:
+        c.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+
+
+def add_spend(usd: float):
+    with closing(_conn()) as c, c:
+        c.execute("INSERT INTO llm_spend VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd",
+                  (date.today().isoformat(), usd))
+
+
+def spent_today() -> float:
+    with closing(_conn()) as c:
+        row = c.execute("SELECT usd FROM llm_spend WHERE day = ?", (date.today().isoformat(),)).fetchone()
+    return row["usd"] if row else 0.0

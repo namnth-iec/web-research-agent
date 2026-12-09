@@ -8,6 +8,8 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
 # Model dự phòng khi model chính lỗi kết nối/429/5xx; để trống = không fallback
 LLM_FALLBACK_MODEL = os.getenv("LLM_FALLBACK_MODEL", "")
+# Vượt DAILY_BUDGET_USD thì mọi agent chuyển sang model này thay vì bị chặn; để trống = chặn
+LLM_DOWNGRADE_MODEL = os.getenv("LLM_DOWNGRADE_MODEL", "")
 LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
 
 
@@ -72,4 +74,7 @@ DAILY_BUDGET_USD = float(os.getenv("DAILY_BUDGET_USD", "5") or 0)
 CHAT_RATE_PER_MIN = int(os.getenv("CHAT_RATE_PER_MIN", "10"))
 RUN_RATE_PER_MIN = int(os.getenv("RUN_RATE_PER_MIN", "3"))
 # Thêm LLM classifier sau regex cho câu chat (tốn 1 lần gọi LLM mỗi câu); false = chỉ regex
+# Chat: số tin gần nhất gửi lại cho LLM mỗi lượt (giữ chi phí cố định) và số ngày giữ lịch sử chat
+CHAT_HISTORY_MESSAGES = int(os.getenv("CHAT_HISTORY_MESSAGES", "10"))
+CHAT_RETENTION_DAYS = int(os.getenv("CHAT_RETENTION_DAYS", "30"))
 SECURITY_LLM_CLASSIFIER = os.getenv("SECURITY_LLM_CLASSIFIER", "true").lower() == "true"

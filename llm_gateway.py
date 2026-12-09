@@ -10,7 +10,6 @@ import json
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date
 from types import SimpleNamespace
 
 import anthropic
@@ -22,6 +21,7 @@ from opentelemetry import trace
 from config import (
     DAILY_BUDGET_USD,
     LLM_EFFORT,
+    LLM_DOWNGRADE_MODEL,
     LLM_FALLBACK_MODEL,
     LLM_PRICE_INPUT,
     LLM_PRICE_OUTPUT,
@@ -30,6 +30,7 @@ from config import (
     VIETTEL_BASE_URL,
     model_for,
 )
+from services import app_db
 from telemetry import (
     llm_call_counter,
     llm_cost_usd,
@@ -67,8 +68,6 @@ class BudgetExceeded(RuntimeError):
 # Thread chạy bằng contextvars.copy_context() (orchestrator.submit) thấy cùng các meter đó.
 _meters: contextvars.ContextVar[tuple] = contextvars.ContextVar("llm_cost_meters", default=())
 _lock = threading.Lock()
-# shortcut: tổng chi tiêu trong ngày giữ trong RAM, khởi động lại app thì về 0; cần chặt hơn thì lưu vào app_db.
-_spend = {"day": date.today(), "usd": 0.0}
 
 
 @contextmanager
@@ -86,16 +85,19 @@ def _record_spend(cost: float):
     with _lock:
         for meter in _meters.get():
             meter[0] += cost
-        if _spend["day"] != date.today():
-            _spend.update(day=date.today(), usd=0.0)
-        _spend["usd"] += cost
+    app_db.add_spend(cost)  # lưu DB: khởi động lại app không reset ngân sách ngày
 
 
-def _check_budget(agent: str):
-    spent = _spend["usd"] if _spend["day"] == date.today() else 0.0
-    if DAILY_BUDGET_USD and spent >= DAILY_BUDGET_USD:
-        security_events.add(1, {"source": agent, "rule": "daily_budget", "action": "blocked"})
+def _budget_models(agent: str, models: list[str]) -> list[str]:
+    """Vượt DAILY_BUDGET_USD: chuyển sang LLM_DOWNGRADE_MODEL (vd VAI-1.3 trả trước) nếu có, không thì chặn
+    trước khi gọi LLM."""
+    if not DAILY_BUDGET_USD or app_db.spent_today() < DAILY_BUDGET_USD:
+        return models
+    action = "downgraded" if LLM_DOWNGRADE_MODEL else "blocked"
+    security_events.add(1, {"source": agent, "rule": "daily_budget", "action": action})
+    if not LLM_DOWNGRADE_MODEL:
         raise BudgetExceeded(f"Đã dùng hết ngân sách LLM hôm nay (${DAILY_BUDGET_USD:.2f}), thử lại vào ngày mai")
+    return [LLM_DOWNGRADE_MODEL]
 
 
 def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -263,9 +265,8 @@ class LLMGateway:
         return response
 
     def create(self, agent: str, **params):
-        """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
-        _check_budget(agent)
-        models = [model_for(agent)] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
+        """Gọi LLM cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
+        models = _budget_models(agent, [model_for(agent)] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else []))
         for index, model in enumerate(models):
             t0 = time.perf_counter()
             with tracer.start_as_current_span("llm.call") as span:
