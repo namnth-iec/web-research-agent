@@ -6,7 +6,7 @@ import pytest
 
 from registry import registry as registry_module
 from registry import AGENTS, ToolRegistry
-from services import company_db, email_service, report_export
+from services import company_db, email_service, report_export, search_service
 from services.search_service import check_public_url
 from tools.company import query_company_tool
 from tools.email import send_email_tool
@@ -86,3 +86,17 @@ def test_send_email_rejects_files_outside_reports_and_multiple_recipients():
         email_service.send_email("a@b.com", "s", "b", attachments=[".env"])
     with pytest.raises(ValueError):
         email_service.send_email("a@b.com,c@d.com", "s", "b")
+
+
+def test_search_results_are_trimmed(monkeypatch):
+    calls = []
+
+    class FakeTavily:
+        def search(self, query, **kw):
+            calls.append(kw["max_results"])
+            return {"results": [{"title": "T", "url": "https://x.vn", "content": "a" * 2000}]}
+
+    monkeypatch.setattr(search_service, "_get_client", lambda: FakeTavily())
+    out = search_service.web_search("x", max_results=10)
+    assert calls == [search_service.MAX_RESULTS]
+    assert len(out["results"][0]["content"]) == search_service.MAX_SNIPPET_CHARS

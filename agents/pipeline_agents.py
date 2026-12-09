@@ -69,7 +69,7 @@ def email_agent(email: dict, gateway: LLMGateway) -> EmailLead:
 
 WEB_SYSTEM = f"""You are the Web Research Agent. Research a company before a sales meeting using your tools:
 web_search (general info), news_search (news from the last 30 days) and fetch_url (read one page, e.g. the official
-website). Use at most 6 tool calls. Find: official website, overview, industry, main products/services,
+website). Use at most 4 tool calls. Find: official website, overview, industry, main products/services,
 recent news (last 30 days, with date) and key people.
 Only state facts you found in tool results, and put the exact result URL in `sources`. If tools fail or find
 nothing, leave lists empty and explain in `notes`; never invent facts or URLs.
