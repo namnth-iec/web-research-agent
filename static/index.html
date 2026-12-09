@@ -165,6 +165,33 @@
         .send-btn:hover { background: #2563eb; }
         .send-btn:disabled { background: #475569; cursor: not-allowed; }
 
+        /* Chọn model kiểu Gemini: nút tròn trong thanh nhập, menu mở lên trên */
+        .model-picker { position: relative; align-self: flex-end; }
+        .model-btn {
+            display: flex; align-items: center; gap: 6px;
+            padding: 10px 14px; border-radius: 999px;
+            border: 1px solid #475569; background: #334155; color: #e2e8f0;
+            font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap;
+        }
+        .model-btn:hover { background: #475569; }
+        .model-btn .chev { transition: transform 0.15s; }
+        .model-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+        .model-menu {
+            position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 330px; z-index: 50;
+            background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 6px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+        .model-item {
+            display: grid; grid-template-columns: 18px 1fr; column-gap: 10px; row-gap: 2px;
+            width: 100%; padding: 10px 12px; border: 0; border-radius: 10px;
+            background: none; color: #e2e8f0; font-family: inherit; text-align: left; cursor: pointer;
+        }
+        .model-item:hover, .model-item:focus-visible { background: #334155; outline: none; }
+        .model-item .check { grid-row: span 2; align-self: center; color: #60a5fa; visibility: hidden; }
+        .model-item[aria-selected="true"] .check { visibility: visible; }
+        .model-item .title { font-size: 14px; }
+        .model-item .desc { font-size: 12px; color: #94a3b8; }
+
         /* Audit panel */
         .audit-panel {
             display: none;
@@ -229,7 +256,6 @@
         <div class="subtitle">Google Drive | Code Sandbox | RAG Memory | Tool Registry 6-step</div>
     </div>
     <div class="header-actions">
-        <select class="btn" id="modelSelect" title="Model trả lời" hidden></select>
         <a class="btn" href="/briefings" style="text-decoration:none">Briefings →</a>
         <button class="btn" onclick="toggleAudit()">Audit Log</button>
         <button class="btn btn-danger" onclick="clearChat()">Clear</button>
@@ -259,6 +285,11 @@
     <textarea id="input" placeholder="Type a message..." rows="1" maxlength="4000"
         onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage()}"
         oninput="autoResize(this)"></textarea>
+    <div class="model-picker" id="modelPicker" hidden>
+        <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false"
+            onclick="toggleModelMenu()"><span id="modelLabel">Tự động</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+        <div class="model-menu" id="modelMenu" role="listbox" aria-label="Chọn model" hidden></div>
+    </div>
     <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
 </div>
 
@@ -278,17 +309,51 @@ const API = '';
 // Tham số tool do LLM viết từ dữ liệu người ngoài: luôn escape trước khi đưa vào innerHTML
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
-// Ô chọn model: danh sách lấy từ server (CHAT_MODELS), chỉ hiện khi có từ 2 model; nhớ lựa chọn trong trình duyệt
+// Menu chọn model kiểu Gemini. "Tự động" (id rỗng) = để server dùng model mặc định của chat;
+// các mục còn lại lấy từ CHAT_MODELS. Chỉ hiện khi có từ 2 model; nhớ lựa chọn trong trình duyệt.
+let chatModel = '';
+let modelOptions = [];
+
 async function loadModels() {
-    const sel = document.getElementById('modelSelect');
-    const { models } = await (await fetch(API + '/api/chat/models')).json();
-    sel.innerHTML = models.map(m => `<option>${esc(m)}</option>`).join('');
-    let saved = null;
-    try { saved = localStorage.getItem('chatModel'); } catch (e) {}
-    if (models.includes(saved)) sel.value = saved;
-    sel.onchange = () => { try { localStorage.setItem('chatModel', sel.value); } catch (e) {} };
-    sel.hidden = models.length < 2;
+    const { default: def, models } = await (await fetch(API + '/api/chat/models')).json();
+    const defLabel = models.find(m => m.id === def)?.label || def;
+    modelOptions = [{ id: '', label: 'Tự động', description: 'Model mặc định · ' + defLabel }, ...models];
+    try { chatModel = localStorage.getItem('chatModel') || ''; } catch (e) {}
+    if (!modelOptions.some(m => m.id === chatModel)) chatModel = '';
+    renderModelMenu();
+    document.getElementById('modelPicker').hidden = models.length < 2;
 }
+
+function renderModelMenu() {
+    document.getElementById('modelLabel').textContent = modelOptions.find(m => m.id === chatModel).label;
+    document.getElementById('modelMenu').innerHTML = modelOptions.map(m => `
+        <button type="button" class="model-item" role="option" aria-selected="${m.id === chatModel}" data-id="${esc(m.id)}">
+            <span class="check" aria-hidden="true">✓</span>
+            <span class="title">${esc(m.label)}</span>
+            <span class="desc">${esc(m.description)}</span>
+        </button>`).join('');
+}
+
+function toggleModelMenu(open) {
+    const menu = document.getElementById('modelMenu');
+    const show = open ?? menu.hidden;
+    menu.hidden = !show;
+    document.getElementById('modelBtn').setAttribute('aria-expanded', String(show));
+    if (show) menu.querySelector('[aria-selected="true"]')?.focus();
+}
+
+document.getElementById('modelMenu').addEventListener('click', (e) => {
+    const item = e.target.closest('.model-item');
+    if (!item) return;
+    chatModel = item.dataset.id;
+    try { localStorage.setItem('chatModel', chatModel); } catch (err) {}
+    renderModelMenu();
+    toggleModelMenu(false);
+    document.getElementById('input').focus();
+});
+// Bấm ra ngoài hoặc Esc thì đóng menu
+document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker')) toggleModelMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleModelMenu(false); });
 loadModels();
 
 function autoResize(el) {
@@ -354,10 +419,11 @@ async function sendMessage() {
         const res = await fetch(API + '/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID, message, model: document.getElementById('modelSelect').value || null })
+            body: JSON.stringify({ session_id: SESSION_ID, message, model: chatModel || null })
         });
         const data = await res.json();
-        addMessage(data.response ?? data.detail, 'assistant', data.tools_used, data.model);
+        const served = modelOptions.find(m => m.id === data.model)?.label || data.model;
+        addMessage(data.response ?? data.detail, 'assistant', data.tools_used, served);
     } catch (err) {
         addMessage('Error: ' + err.message, 'assistant');
     } finally {

@@ -185,8 +185,10 @@ def test_chat_rate_limit_per_ip(client, monkeypatch):
 
 def test_chat_model_choice_is_limited_to_chat_models(client, monkeypatch):
     monkeypatch.setattr(server, "CHAT_MODELS", ["VAI-1.3", "deepseek-flash"])
-    models = client.get("/api/chat/models").json()["models"]
-    assert models[0] == server.model_for("chat") and {"VAI-1.3", "deepseek-flash"} <= set(models)
+    body = client.get("/api/chat/models").json()
+    ids = [m["id"] for m in body["models"]]
+    assert body["default"] == ids[0] == server.model_for("chat") and {"VAI-1.3", "deepseek-flash"} <= set(ids)
+    assert next(m for m in body["models"] if m["id"] == "VAI-1.3")["label"] == "VAI 1.3"
 
     used = []
     monkeypatch.setattr(agent_module.Agent, "run", lambda self, msg: used.append(self.model) or "ok")

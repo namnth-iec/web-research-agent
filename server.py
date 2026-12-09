@@ -92,6 +92,14 @@ class ChatResponse(BaseModel):
 
 # ---- API Endpoints ----
 
+# Tên và mô tả trong menu chọn model của ô chat; model không có ở đây thì hiện nguyên tên.
+MODEL_INFO = {
+    "VAI-1.3": ("VAI 1.3", "Viettel AI · tiếng Việt, dùng credit trả trước"),
+    "deepseek-flash": ("DeepSeek Flash", "DeepSeek · nhanh, giá rẻ"),
+    "claude-haiku-5-5": ("Claude Haiku 5.5", "Anthropic Claude"),
+}
+
+
 def chat_models() -> list[str]:
     default = model_for("chat")
     return [default] + [m for m in CHAT_MODELS if m != default]
@@ -99,7 +107,9 @@ def chat_models() -> list[str]:
 
 @app.get("/api/chat/models")
 def list_chat_models():
-    return {"models": chat_models()}
+    models = [{"id": m, "label": MODEL_INFO.get(m, (m, ""))[0], "description": MODEL_INFO.get(m, (m, ""))[1]}
+              for m in chat_models()]
+    return {"default": model_for("chat"), "models": models}
 
 
 @app.post("/api/chat")
