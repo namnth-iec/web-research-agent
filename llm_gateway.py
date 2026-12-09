@@ -45,6 +45,8 @@ PRICING = {
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-4-6": (3.00, 15.00),
+    # Viettel: 3,600 / 7,100 credit (1 credit = 1 VNĐ) / 1M token, quy đổi 26,000 VNĐ/USD
+    "VAI-1.3": (0.138, 0.273),
 }
 # Model chưa có trong bảng: tính theo giá Opus để dashboard không báo thiếu chi phí.
 _DEFAULT_PRICE = PRICING["claude-opus-5-5"]
