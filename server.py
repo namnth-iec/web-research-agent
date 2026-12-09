@@ -21,7 +21,7 @@ import telemetry  # noqa: F401 – initialises OTel providers
 from agent import Agent
 from agents.chat import build_chat_agent, guarded_chat
 from approvals import decide
-from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, LLM_MODEL, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED
+from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED, model_for
 from llm_gateway import BudgetExceeded
 from orchestrator import load_sample_emails, run_pipeline
 from registry import AGENTS
@@ -51,7 +51,7 @@ def check_rate(limiter: RateLimiter, key: str, source: str):
 async def lifespan(app):
     # Panel "Agents" trên Grafana; series request có sẵn từ 0 để hiện "0 lỗi" thay vì trống.
     for name in AGENTS:
-        agent_info.add(1, {"agent": name, "model": LLM_MODEL})
+        agent_info.add(1, {"agent": name, "model": model_for(name)})
         for status in ("ok", "error"):
             agent_requests.add(0, {"agent": name, "status": status})
     # Chạy 1 worker uvicorn: nhiều worker sẽ có nhiều scheduler chạy trùng.

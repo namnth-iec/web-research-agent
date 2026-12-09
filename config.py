@@ -9,6 +9,16 @@ LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
 # Model dự phòng khi model chính lỗi kết nối/429/5xx; để trống = không fallback
 LLM_FALLBACK_MODEL = os.getenv("LLM_FALLBACK_MODEL", "")
 LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
+
+
+def model_for(agent: str) -> str:
+    """Model của agent: LLM_MODEL_<AGENT> (vd LLM_MODEL_REPORT=VAI-1.3), không có thì LLM_MODEL."""
+    return os.getenv(f"LLM_MODEL_{agent.upper()}") or LLM_MODEL
+
+
+# Viettel AI (OpenAI-compatible): model tên "VAI-*" đi qua client này, chỉ cho agent không có tool.
+VIETTEL_API_KEY = os.getenv("VIETTEL_API_KEY", "")
+VIETTEL_BASE_URL = os.getenv("VIETTEL_BASE_URL", "https://viettelai.vn/model-as-a-service/v1")
 # Structured output: "native" (Claude, messages.parse) hoặc "prompt" (provider tương thích Anthropic như DeepSeek:
 # schema đưa vào system prompt rồi tự validate). Để trống = tự chọn theo ANTHROPIC_BASE_URL.
 _BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "")

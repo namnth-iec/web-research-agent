@@ -11,8 +11,10 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import date
+from types import SimpleNamespace
 
 import anthropic
+import openai
 from pydantic import ValidationError
 from opentelemetry import trace
 
@@ -20,10 +22,12 @@ from config import (
     DAILY_BUDGET_USD,
     LLM_EFFORT,
     LLM_FALLBACK_MODEL,
-    LLM_MODEL,
     LLM_PRICE_INPUT,
     LLM_PRICE_OUTPUT,
     LLM_STRUCTURED_OUTPUT,
+    VIETTEL_API_KEY,
+    VIETTEL_BASE_URL,
+    model_for,
 )
 from telemetry import (
     llm_call_counter,
@@ -114,22 +118,68 @@ def _parse_json(response, output_format):
 
 def _should_fallback(error: Exception) -> bool:
     """Chỉ lỗi phía hạ tầng mới đổi model; request sai (400) thì đổi model cũng lỗi y như cũ."""
-    if isinstance(error, anthropic.APIConnectionError):
+    if isinstance(error, (anthropic.APIConnectionError, openai.APIConnectionError)):
         return True
-    return isinstance(error, anthropic.APIStatusError) and (error.status_code == 429 or error.status_code >= 500)
+    return isinstance(error, (anthropic.APIStatusError, openai.APIStatusError)) and (
+        error.status_code == 429 or error.status_code >= 500)
+
+
+def _is_openai_model(model: str) -> bool:
+    return model.upper().startswith("VAI-")
+
+
+def _block_text(content) -> str:
+    """content của message Anthropic (str hoặc list block dict/object) → text thuần cho chat.completions."""
+    if isinstance(content, str):
+        return content
+    parts = [b.get("text", "") if isinstance(b, dict) else getattr(b, "text", "") for b in content]
+    return "\n".join(p for p in parts if p)
 
 
 class LLMGateway:
-    def __init__(self, client: anthropic.Anthropic | None = None):
+    def __init__(self, client: anthropic.Anthropic | None = None, openai_client: openai.OpenAI | None = None):
         self._client = client
+        self._openai = openai_client
         # Test gán lại hàm này để giả lập model.
-        self.invoke = self._invoke_claude
+        self.invoke = self._invoke
 
     @property
     def client(self) -> anthropic.Anthropic:
         if self._client is None:
             self._client = anthropic.Anthropic(timeout=600)
         return self._client
+
+    def _invoke(self, model: str, **params):
+        return self._invoke_openai(model, **params) if _is_openai_model(model) else self._invoke_claude(model, **params)
+
+    def _invoke_openai(self, model: str, **params):
+        """Gọi chat.completions rồi trả response cùng dạng Anthropic (content/stop_reason/usage/parsed_output)
+        để Agent, metric và fallback dùng chung. shortcut: chưa dịch tool_use ↔ tool_calls, agent có tool
+        (web_research, chat) phải giữ model Claude; cần thì viết thêm phần dịch đó."""
+        if params.get("tools"):
+            raise ValueError(f"Model {model} chưa hỗ trợ agent có tool qua gateway")
+        if self._openai is None:
+            self._openai = openai.OpenAI(api_key=VIETTEL_API_KEY, base_url=VIETTEL_BASE_URL, timeout=600)
+        messages = [{"role": "system", "content": params["system"]}] if params.get("system") else []
+        messages += [{"role": m["role"], "content": _block_text(m["content"])} for m in params["messages"]]
+        output_format = params.get("output_format")
+        extra = {"response_format": {"type": "json_schema", "json_schema": {
+            "name": output_format.__name__, "schema": output_format.model_json_schema()}}} if output_format else {}
+        raw = self._openai.chat.completions.create(model=model, messages=messages, **extra)
+        choice = raw.choices[0]
+        response = SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=choice.message.content or "")],
+            stop_reason={"stop": "end_turn", "length": "max_tokens"}.get(choice.finish_reason, choice.finish_reason),
+            model=raw.model or model,
+            usage=SimpleNamespace(input_tokens=raw.usage.prompt_tokens, output_tokens=raw.usage.completion_tokens),
+            parsed_output=None,
+        )
+        if output_format and response.stop_reason == "end_turn":
+            try:
+                response.parsed_output = _parse_json(response, output_format)
+            except (ValueError, ValidationError):
+                pass  # Agent báo AgentError "không trả JSON hợp lệ"
+        return response
 
     def _invoke_claude(self, model: str, **params):
         params.setdefault("max_tokens", MAX_TOKENS)
@@ -177,7 +227,7 @@ class LLMGateway:
     def create(self, agent: str, **params):
         """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
         _check_budget(agent)
-        models = [LLM_MODEL] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
+        models = [model_for(agent)] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
         for index, model in enumerate(models):
             t0 = time.perf_counter()
             with tracer.start_as_current_span("llm.call") as span:

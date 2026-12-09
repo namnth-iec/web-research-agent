@@ -94,14 +94,14 @@ def test_fallback_model_on_connection_error(monkeypatch):
 
     def fake_invoke(model, **params):
         calls.append(model)
-        if model == llm_gateway.LLM_MODEL:
+        if model == llm_gateway.model_for("t"):
             raise anthropic.APIConnectionError(request=None)
         return reply("end_turn", text("ok"), model=model)
 
     gateway = LLMGateway()
     gateway.invoke = fake_invoke
     assert gateway.create(agent="t", messages=[]).model == "claude-sonnet-5-5"
-    assert calls == [llm_gateway.LLM_MODEL, "claude-sonnet-5-5"]
+    assert calls == [llm_gateway.model_for("t"), "claude-sonnet-5-5"]
 
 
 def test_no_fallback_on_request_bug(monkeypatch):
@@ -116,7 +116,7 @@ def test_no_fallback_on_request_bug(monkeypatch):
     gateway.invoke = fake_invoke
     with pytest.raises(ValueError):
         gateway.create(agent="t", messages=[])
-    assert calls == [llm_gateway.LLM_MODEL]
+    assert calls == [llm_gateway.model_for("t")]
 
 
 def test_calc_cost(monkeypatch):
@@ -187,3 +187,37 @@ def test_custom_price_for_unknown_model(monkeypatch):
     monkeypatch.setattr(llm_gateway, "LLM_PRICE_OUTPUT", 1.0)
     assert calc_cost("deepseek-flash", 1_000_000, 1_000_000) == 1.5
     assert calc_cost("claude-opus-5-5", 1_000_000, 0) == 4.0
+
+
+def test_model_per_agent(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL_REPORT", "VAI-1.3")
+    assert llm_gateway.model_for("report") == "VAI-1.3"
+    assert llm_gateway.model_for("email") == llm_gateway.model_for("t")  # không đặt riêng → LLM_MODEL
+
+
+def test_vai_model_goes_through_openai_adapter(monkeypatch):
+    from pydantic import BaseModel
+
+    class Lead(BaseModel):
+        company: str
+
+    sent = {}
+
+    def fake_create(**kwargs):
+        sent.update(kwargs)
+        return NS(model="VAI-1.3", usage=NS(prompt_tokens=7, completion_tokens=3),
+                  choices=[NS(finish_reason="stop", message=NS(content='{"company": "Samsung"}'))])
+
+    monkeypatch.setenv("LLM_MODEL_EMAIL", "VAI-1.3")
+    gateway = LLMGateway(openai_client=NS(chat=NS(completions=NS(create=fake_create))))
+    assert structured_call("email", "sys", "mail", Lead, gateway).company == "Samsung"
+    assert sent["model"] == "VAI-1.3"
+    assert sent["messages"][0] == {"role": "system", "content": "sys"}
+    assert sent["response_format"]["json_schema"]["name"] == "Lead"
+
+
+def test_vai_model_rejects_tools(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL_MEMORY", "VAI-1.3")
+    gateway = LLMGateway(openai_client=NS())
+    with pytest.raises(ValueError, match="tool"):
+        Agent("memory", "sys", [ECHO], gateway=gateway).run("hi")
