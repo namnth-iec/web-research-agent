@@ -20,7 +20,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 import telemetry  # noqa: F401 – initialises OTel providers
 from agents.chat import build_chat_agent, guarded_chat
 from approvals import decide
-from config import (APPROVAL_TOKEN, CHAT_HISTORY_MESSAGES, CHAT_RATE_PER_MIN, CHAT_RETENTION_DAYS, RUN_RATE_PER_MIN,
+from config import (APPROVAL_TOKEN, CHAT_HISTORY_MESSAGES, CHAT_MODELS, CHAT_RATE_PER_MIN, CHAT_RETENTION_DAYS, RUN_RATE_PER_MIN,
                     SCHEDULE_HOUR, SCHEDULER_ENABLED, model_for)
 from llm_gateway import BudgetExceeded
 from orchestrator import load_sample_emails, run_pipeline
@@ -76,6 +76,7 @@ class ChatRequest(BaseModel):
     session_id: str = Field("default", max_length=100)
     # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
     message: str = Field(max_length=4000)
+    model: str | None = Field(None, max_length=100)  # một trong chat_models(); trống = model mặc định của chat
 
 
 class ClearRequest(BaseModel):
@@ -86,17 +87,31 @@ class ChatResponse(BaseModel):
     response: str
     tools_used: list[str] = []
     blocked: bool = False
+    model: str = ""  # model thực sự trả lời
 
 
 # ---- API Endpoints ----
 
+def chat_models() -> list[str]:
+    default = model_for("chat")
+    return [default] + [m for m in CHAT_MODELS if m != default]
+
+
+@app.get("/api/chat/models")
+def list_chat_models():
+    return {"models": chat_models()}
+
+
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request):
     check_rate(chat_limiter, client_ip(request), "chat")
+    if req.model and req.model not in chat_models():
+        raise HTTPException(400, f"Model '{req.model}' không có trong CHAT_MODELS")
     try:
         # Mỗi lượt dựng agent mới từ DB (mẫu Đôla): restart không mất hội thoại, RAM không phình theo số session,
         # và chỉ gửi lại CHAT_HISTORY_MESSAGES tin text nên chi phí mỗi câu không tăng dần theo độ dài hội thoại.
-        agent = build_chat_agent()
+        # Lịch sử là text thuần nên đổi model giữa hội thoại vẫn nối tiếp được.
+        agent = build_chat_agent(req.model)
         agent.conversation_history = app_db.recent_chat(req.session_id, CHAT_HISTORY_MESSAGES)
         response, verdict = guarded_chat(agent, req.message)
         if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
@@ -105,7 +120,7 @@ def chat(req: ChatRequest, request: Request):
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
-        return ChatResponse(response=response, tools_used=tools_used)
+        return ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "")
     except BudgetExceeded as e:
         return JSONResponse(status_code=429, content={"response": str(e), "tools_used": []})
     except Exception as e:

@@ -27,11 +27,14 @@ class Agent:
         gateway: LLMGateway | None = None,
         output_format: type | None = None,
         effort: str | None = None,
+        model: str | None = None,
     ):
         self.name = name
         # output_format (Pydantic): run() trả object đã validate thay vì text.
         self.output_format = output_format
         self.effort = effort
+        self.model = model  # None = model_for(name); chat truyền model người dùng chọn
+        self.last_model: str | None = None  # model thực sự trả lời (có thể là fallback / downgrade)
         self.system_prompt = system_prompt
         self.api_key = agent_key(name)  # tool nào được gọi do scope của tên agent quyết định (registry.AGENTS)
         self.gateway = gateway or LLMGateway()
@@ -69,7 +72,8 @@ class Agent:
                 params["output_format"] = self.output_format
             if self.effort:
                 params["output_config"] = {"effort": self.effort}
-            response = self.gateway.create(agent=self.name, **params)
+            response = self.gateway.create(agent=self.name, model=self.model, **params)
+            self.last_model = response.model
             stop = response.stop_reason
 
             if stop not in ("end_turn", "tool_use", "pause_turn"):

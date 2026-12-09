@@ -51,6 +51,7 @@
         }
         .btn:hover { background: #475569; color: #f1f5f9; }
         .btn-danger { border-color: #ef4444; color: #fca5a5; }
+        .model-tag { font-size: 11px; color: #94a3b8; margin-top: 6px; }
         .btn-danger:hover { background: #dc2626; color: #fff; }
 
         /* Chat area */
@@ -228,6 +229,7 @@
         <div class="subtitle">Google Drive | Code Sandbox | RAG Memory | Tool Registry 6-step</div>
     </div>
     <div class="header-actions">
+        <select class="btn" id="modelSelect" title="Model trả lời" hidden></select>
         <a class="btn" href="/briefings" style="text-decoration:none">Briefings →</a>
         <button class="btn" onclick="toggleAudit()">Audit Log</button>
         <button class="btn btn-danger" onclick="clearChat()">Clear</button>
@@ -276,12 +278,25 @@ const API = '';
 // Tham số tool do LLM viết từ dữ liệu người ngoài: luôn escape trước khi đưa vào innerHTML
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
+// Ô chọn model: danh sách lấy từ server (CHAT_MODELS), chỉ hiện khi có từ 2 model; nhớ lựa chọn trong trình duyệt
+async function loadModels() {
+    const sel = document.getElementById('modelSelect');
+    const { models } = await (await fetch(API + '/api/chat/models')).json();
+    sel.innerHTML = models.map(m => `<option>${esc(m)}</option>`).join('');
+    let saved = null;
+    try { saved = localStorage.getItem('chatModel'); } catch (e) {}
+    if (models.includes(saved)) sel.value = saved;
+    sel.onchange = () => { try { localStorage.setItem('chatModel', sel.value); } catch (e) {} };
+    sel.hidden = models.length < 2;
+}
+loadModels();
+
 function autoResize(el) {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 120) + 'px';
 }
 
-function addMessage(text, role, toolsUsed = []) {
+function addMessage(text, role, toolsUsed = [], model = '') {
     document.getElementById('welcome')?.remove();
 
     const container = document.getElementById('chatContainer');
@@ -299,6 +314,12 @@ function addMessage(text, role, toolsUsed = []) {
             badge.appendChild(tag);
         });
         div.appendChild(badge);
+    }
+    if (model) {
+        const tag = document.createElement('div');
+        tag.className = 'model-tag';
+        tag.textContent = model;
+        div.appendChild(tag);
     }
 
     container.appendChild(div);
@@ -333,10 +354,10 @@ async function sendMessage() {
         const res = await fetch(API + '/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID, message })
+            body: JSON.stringify({ session_id: SESSION_ID, message, model: document.getElementById('modelSelect').value || null })
         });
         const data = await res.json();
-        addMessage(data.response, 'assistant', data.tools_used);
+        addMessage(data.response ?? data.detail, 'assistant', data.tools_used, data.model);
     } catch (err) {
         addMessage('Error: ' + err.message, 'assistant');
     } finally {

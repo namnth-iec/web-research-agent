@@ -238,3 +238,31 @@ def test_vai_model_runs_tool_loop(monkeypatch):
     assistant, tool = sent[1]["messages"][-2:]
     assert assistant["tool_calls"][0]["function"] == {"name": "echo", "arguments": '{"text": "ping"}'}
     assert tool == {"role": "tool", "tool_call_id": "call_1", "content": '{"result": {"echo": "ping"}}'}
+
+
+def test_deepseek_model_uses_own_client_with_prompt_json(monkeypatch):
+    from pydantic import BaseModel
+
+    class Lead(BaseModel):
+        company: str
+
+    sent = []
+
+    def fake_create(**kwargs):
+        sent.append(kwargs)
+        return reply("end_turn", text('{"company": "Vinamilk"}'), model="deepseek-flash")
+
+    monkeypatch.setattr(llm_gateway, "DEEPSEEK_API_KEY", "k")
+    monkeypatch.setenv("LLM_MODEL_EMAIL", "deepseek-flash")
+    gateway = LLMGateway(client=NS(), deepseek_client=NS(messages=NS(create=fake_create)))  # client Claude không được gọi
+    assert structured_call("email", "sys", "mail", Lead, gateway, effort="low").company == "Vinamilk"
+    assert sent[0]["model"] == "deepseek-flash"
+    assert "JSON Schema" in sent[0]["system"] and sent[0]["thinking"] == {"type": "disabled"}
+
+
+def test_create_uses_requested_model():
+    calls = []
+    gateway = LLMGateway()
+    gateway.invoke = lambda model, **p: calls.append(model) or reply("end_turn", text("ok"), model=model)
+    agent = Agent("chat", "sys", [], gateway=gateway, model="VAI-1.3")
+    assert agent.run("hi") == "ok" and calls == ["VAI-1.3"] and agent.last_model == "VAI-1.3"

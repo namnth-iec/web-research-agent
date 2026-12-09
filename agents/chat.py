@@ -30,10 +30,10 @@ Guidelines:
 """
 
 
-def build_chat_agent() -> Agent:
+def build_chat_agent(model: str | None = None) -> Agent:
     tools = ALL_CALENDAR_TOOLS + ALL_COMPANY_TOOLS + ALL_WEB_TOOLS + [search_memory_tool] + ALL_DRIVE_TOOLS
     prompt = CHAT_SYSTEM_PROMPT.format(today=date.today().isoformat())
-    return Agent("chat", prompt, tools)
+    return Agent("chat", prompt, tools, model=model)
 
 
 def guarded_chat(agent: Agent, message: str) -> tuple[str, Verdict]:

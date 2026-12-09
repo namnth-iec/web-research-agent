@@ -21,6 +21,12 @@ def model_for(agent: str) -> str:
 # Viettel AI (OpenAI-compatible): model tên "VAI-*" đi qua client này (cả agent có tool).
 VIETTEL_API_KEY = os.getenv("VIETTEL_API_KEY", "")
 VIETTEL_BASE_URL = os.getenv("VIETTEL_BASE_URL", "https://viettelai.vn/model-as-a-service/v1")
+# DeepSeek (endpoint tương thích Anthropic): có key thì model tên "deepseek-*" đi qua client riêng, chạy song song
+# với Claude. Không có key thì đi qua client Anthropic mặc định (cách cũ: ANTHROPIC_BASE_URL trỏ DeepSeek).
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/anthropic")
+# Model người dùng được chọn trong ô chat, cách nhau dấu phẩy. Danh sách đóng: không ai tự gửi tên model đắt hơn.
+CHAT_MODELS = [m.strip() for m in os.getenv("CHAT_MODELS", "").split(",") if m.strip()]
 # Structured output: "native" (Claude, messages.parse) hoặc "prompt" (provider tương thích Anthropic như DeepSeek:
 # schema đưa vào system prompt rồi tự validate). Để trống = tự chọn theo ANTHROPIC_BASE_URL.
 _BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "")

@@ -181,3 +181,16 @@ def test_chat_rate_limit_per_ip(client, monkeypatch):
              for _ in range(3)]
     assert codes == [200, 200, 429]
     assert client.post("/api/chat", json={"message": "hi"}, headers={"CF-Connecting-IP": "2.2.2.2"}).status_code == 200
+
+
+def test_chat_model_choice_is_limited_to_chat_models(client, monkeypatch):
+    monkeypatch.setattr(server, "CHAT_MODELS", ["VAI-1.3", "deepseek-flash"])
+    models = client.get("/api/chat/models").json()["models"]
+    assert models[0] == server.model_for("chat") and {"VAI-1.3", "deepseek-flash"} <= set(models)
+
+    used = []
+    monkeypatch.setattr(agent_module.Agent, "run", lambda self, msg: used.append(self.model) or "ok")
+    assert client.post("/api/chat", json={"session_id": "m", "message": "hi", "model": "deepseek-flash"}).status_code == 200
+    assert client.post("/api/chat", json={"session_id": "m", "message": "hi"}).status_code == 200
+    assert used == ["deepseek-flash", None]  # không chọn = model mặc định của chat
+    assert client.post("/api/chat", json={"session_id": "m", "message": "hi", "model": "claude-opus-5-5"}).status_code == 400
