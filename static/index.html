@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Agent - Assignment 1</title>
+    <title>AI Agent</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -29,11 +29,6 @@
             font-size: 18px;
             font-weight: 600;
             color: #f1f5f9;
-        }
-        .header .subtitle {
-            font-size: 12px;
-            color: #94a3b8;
-            margin-top: 2px;
         }
         .header-actions {
             display: flex;
@@ -236,15 +231,6 @@
             padding: 40px;
         }
         .welcome h2 { color: #94a3b8; margin-bottom: 12px; font-size: 20px; }
-        .welcome p { font-size: 14px; line-height: 1.8; }
-        .welcome .caps { display: flex; gap: 12px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
-        .welcome .cap {
-            padding: 8px 16px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            font-size: 13px;
-        }
     </style>
 </head>
 <body>
@@ -252,8 +238,7 @@
 <!-- Header -->
 <div class="header">
     <div>
-        <h1>AI Agent - Assignment 1</h1>
-        <div class="subtitle">Google Drive | Code Sandbox | RAG Memory | Tool Registry 6-step</div>
+        <h1>AI Agent</h1>
     </div>
     <div class="header-actions">
         <a class="btn" href="/briefings" style="text-decoration:none">Briefings →</a>
@@ -266,12 +251,6 @@
 <div class="chat-container" id="chatContainer">
     <div class="welcome" id="welcome">
         <h2>AI Agent</h2>
-        <p>Agent with 6-step Tool Registry pipeline</p>
-        <div class="caps">
-            <div class="cap">Google Drive</div>
-            <div class="cap">Code Sandbox</div>
-            <div class="cap">RAG Memory</div>
-        </div>
     </div>
 </div>
 
@@ -446,12 +425,6 @@ async function clearChat() {
     container.innerHTML = `
         <div class="welcome" id="welcome">
             <h2>AI Agent</h2>
-            <p>Agent with 6-step Tool Registry pipeline</p>
-            <div class="caps">
-                <div class="cap">Google Drive</div>
-                <div class="cap">Code Sandbox</div>
-                <div class="cap">RAG Memory</div>
-            </div>
         </div>`;
 }
 
