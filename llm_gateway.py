@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import anthropic
 import openai
+from anthropic.types import TextBlock, ToolUseBlock
 from pydantic import ValidationError
 from opentelemetry import trace
 
@@ -130,12 +131,39 @@ def _is_openai_model(model: str) -> bool:
     return model.upper().startswith("VAI-")
 
 
-def _block_text(content) -> str:
-    """content của message Anthropic (str hoặc list block dict/object) → text thuần cho chat.completions."""
-    if isinstance(content, str):
-        return content
-    parts = [b.get("text", "") if isinstance(b, dict) else getattr(b, "text", "") for b in content]
-    return "\n".join(p for p in parts if p)
+def _field(block, key):
+    return block.get(key) if isinstance(block, dict) else getattr(block, key, None)
+
+
+def _to_openai_messages(system: str, messages: list[dict]) -> list[dict]:
+    """History kiểu Anthropic (text / tool_use / tool_result block) → messages của chat.completions."""
+    out = [{"role": "system", "content": system}] if system else []
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, str):
+            out.append({"role": message["role"], "content": content})
+            continue
+        texts = "\n".join(_field(b, "text") for b in content if _field(b, "type") == "text")
+        calls = [b for b in content if _field(b, "type") == "tool_use"]
+        out += [{"role": "tool", "tool_call_id": _field(b, "tool_use_id"), "content": _field(b, "content")}
+                for b in content if _field(b, "type") == "tool_result"]
+        if calls:
+            out.append({"role": "assistant", "content": texts or None, "tool_calls": [
+                {"id": _field(c, "id"), "type": "function",
+                 "function": {"name": _field(c, "name"), "arguments": json.dumps(_field(c, "input"), ensure_ascii=False)}}
+                for c in calls]})
+        elif texts:
+            out.append({"role": message["role"], "content": texts})
+    return out
+
+
+def _tool_input(arguments: str | None) -> dict:
+    """arguments model trả về hỏng JSON thì đưa {}: Registry validate báo thiếu field để model gọi lại."""
+    try:
+        value = json.loads(arguments or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 class LLMGateway:
@@ -155,23 +183,31 @@ class LLMGateway:
         return self._invoke_openai(model, **params) if _is_openai_model(model) else self._invoke_claude(model, **params)
 
     def _invoke_openai(self, model: str, **params):
-        """Gọi chat.completions rồi trả response cùng dạng Anthropic (content/stop_reason/usage/parsed_output)
-        để Agent, metric và fallback dùng chung. shortcut: chưa dịch tool_use ↔ tool_calls, agent có tool
-        (web_research, chat) phải giữ model Claude; cần thì viết thêm phần dịch đó."""
-        if params.get("tools"):
-            raise ValueError(f"Model {model} chưa hỗ trợ agent có tool qua gateway")
+        """Gọi chat.completions (kể cả tool calling) rồi trả response cùng dạng Anthropic (TextBlock/ToolUseBlock,
+        stop_reason, usage, parsed_output) để Agent, Registry, metric và fallback sang Claude dùng chung."""
         if self._openai is None:
             self._openai = openai.OpenAI(api_key=VIETTEL_API_KEY, base_url=VIETTEL_BASE_URL, timeout=600)
-        messages = [{"role": "system", "content": params["system"]}] if params.get("system") else []
-        messages += [{"role": m["role"], "content": _block_text(m["content"])} for m in params["messages"]]
+        extra = {}
+        if params.get("tools"):
+            extra["tools"] = [{"type": "function", "function": {
+                "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+                for t in params["tools"]]
         output_format = params.get("output_format")
-        extra = {"response_format": {"type": "json_schema", "json_schema": {
-            "name": output_format.__name__, "schema": output_format.model_json_schema()}}} if output_format else {}
-        raw = self._openai.chat.completions.create(model=model, messages=messages, **extra)
+        if output_format:
+            extra["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": output_format.__name__, "schema": output_format.model_json_schema()}}
+        raw = self._openai.chat.completions.create(
+            model=model, messages=_to_openai_messages(params.get("system", ""), params["messages"]), **extra)
         choice = raw.choices[0]
+        message = choice.message
+        content = [TextBlock(type="text", text=message.content)] if message.content else []
+        content += [ToolUseBlock(type="tool_use", id=c.id, name=c.function.name, input=_tool_input(c.function.arguments))
+                    for c in message.tool_calls or []]
         response = SimpleNamespace(
-            content=[SimpleNamespace(type="text", text=choice.message.content or "")],
-            stop_reason={"stop": "end_turn", "length": "max_tokens"}.get(choice.finish_reason, choice.finish_reason),
+            content=content,
+            # Vài provider trả finish_reason "stop" dù có tool_calls: có tool_calls thì luôn là tool_use.
+            stop_reason="tool_use" if message.tool_calls
+            else {"stop": "end_turn", "length": "max_tokens"}.get(choice.finish_reason, choice.finish_reason),
             model=raw.model or model,
             usage=SimpleNamespace(input_tokens=raw.usage.prompt_tokens, output_tokens=raw.usage.completion_tokens),
             parsed_output=None,

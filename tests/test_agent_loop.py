@@ -206,7 +206,7 @@ def test_vai_model_goes_through_openai_adapter(monkeypatch):
     def fake_create(**kwargs):
         sent.update(kwargs)
         return NS(model="VAI-1.3", usage=NS(prompt_tokens=7, completion_tokens=3),
-                  choices=[NS(finish_reason="stop", message=NS(content='{"company": "Samsung"}'))])
+                  choices=[NS(finish_reason="stop", message=NS(content='{"company": "Samsung"}', tool_calls=None))])
 
     monkeypatch.setenv("LLM_MODEL_EMAIL", "VAI-1.3")
     gateway = LLMGateway(openai_client=NS(chat=NS(completions=NS(create=fake_create))))
@@ -216,8 +216,25 @@ def test_vai_model_goes_through_openai_adapter(monkeypatch):
     assert sent["response_format"]["json_schema"]["name"] == "Lead"
 
 
-def test_vai_model_rejects_tools(monkeypatch):
+def test_vai_model_runs_tool_loop(monkeypatch):
+    sent = []
+
+    def call(content=None, tool_calls=None, finish="stop"):
+        return NS(model="VAI-1.3", usage=NS(prompt_tokens=7, completion_tokens=3),
+                  choices=[NS(finish_reason=finish, message=NS(content=content, tool_calls=tool_calls))])
+
+    answers = [call(tool_calls=[NS(id="call_1", function=NS(name="echo", arguments='{"text": "ping"}'))],
+                    finish="tool_calls"),
+               call(content="xong")]
+
+    def fake_create(**kwargs):
+        sent.append(kwargs)
+        return answers.pop(0)
+
     monkeypatch.setenv("LLM_MODEL_MEMORY", "VAI-1.3")
-    gateway = LLMGateway(openai_client=NS())
-    with pytest.raises(ValueError, match="tool"):
-        Agent("memory", "sys", [ECHO], gateway=gateway).run("hi")
+    gateway = LLMGateway(openai_client=NS(chat=NS(completions=NS(create=fake_create))))
+    assert Agent("memory", "sys", [ECHO], gateway=gateway).run("hi") == "xong"
+    assert sent[0]["tools"][0]["function"]["name"] == "echo"
+    assistant, tool = sent[1]["messages"][-2:]
+    assert assistant["tool_calls"][0]["function"] == {"name": "echo", "arguments": '{"text": "ping"}'}
+    assert tool == {"role": "tool", "tool_call_id": "call_1", "content": '{"result": {"echo": "ping"}}'}

@@ -16,7 +16,7 @@ def model_for(agent: str) -> str:
     return os.getenv(f"LLM_MODEL_{agent.upper()}") or LLM_MODEL
 
 
-# Viettel AI (OpenAI-compatible): model tên "VAI-*" đi qua client này, chỉ cho agent không có tool.
+# Viettel AI (OpenAI-compatible): model tên "VAI-*" đi qua client này (cả agent có tool).
 VIETTEL_API_KEY = os.getenv("VIETTEL_API_KEY", "")
 VIETTEL_BASE_URL = os.getenv("VIETTEL_BASE_URL", "https://viettelai.vn/model-as-a-service/v1")
 # Structured output: "native" (Claude, messages.parse) hoặc "prompt" (provider tương thích Anthropic như DeepSeek:
