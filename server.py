@@ -14,6 +14,7 @@ import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
@@ -251,6 +252,18 @@ def serve_briefings():
 
 
 # ---- Serve HTML UI ----
+
+class NoCacheStatic(StaticFiles):
+    """CSS/JS của UI: luôn hỏi lại server (ETag), sửa file xong F5 là thấy, không dính bản cũ trong cache."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", NoCacheStatic(directory="static"), name="static")
+
 
 @app.get("/", response_class=HTMLResponse)
 def serve_ui():
