@@ -14,13 +14,10 @@ LLM_EFFORT = os.getenv("LLM_EFFORT", "medium")
 
 
 def model_for(agent: str) -> str:
-    """Model của agent: LLM_MODEL_<AGENT> (vd LLM_MODEL_REPORT=VAI-1.3), không có thì LLM_MODEL."""
+    """Model của agent: LLM_MODEL_<AGENT> (vd LLM_MODEL_REPORT=deepseek-flash), không có thì LLM_MODEL."""
     return os.getenv(f"LLM_MODEL_{agent.upper()}") or LLM_MODEL
 
 
-# Viettel AI (OpenAI-compatible): model tên "VAI-*" đi qua client này (cả agent có tool).
-VIETTEL_API_KEY = os.getenv("VIETTEL_API_KEY", "")
-VIETTEL_BASE_URL = os.getenv("VIETTEL_BASE_URL", "https://viettelai.vn/model-as-a-service/v1")
 # DeepSeek (endpoint tương thích Anthropic): có key thì model tên "deepseek-*" đi qua client riêng, chạy song song
 # với Claude. Không có key thì đi qua client Anthropic mặc định (cách cũ: ANTHROPIC_BASE_URL trỏ DeepSeek).
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")

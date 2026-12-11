@@ -95,7 +95,6 @@ class ChatResponse(BaseModel):
 
 # Tên và mô tả trong menu chọn model của ô chat; model không có ở đây thì hiện nguyên tên.
 MODEL_INFO = {
-    "VAI-1.3": ("VAI 1.3", "Viettel AI · tiếng Việt, dùng credit trả trước"),
     "deepseek-flash": ("DeepSeek Flash", "DeepSeek · nhanh, giá rẻ"),
     "claude-haiku-5-5": ("Claude Haiku 5.5", "Anthropic Claude"),
 }

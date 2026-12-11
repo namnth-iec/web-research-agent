@@ -92,10 +92,10 @@ def test_over_budget_downgrades_instead_of_blocking(monkeypatch):
     gateway.invoke = lambda model, **p: calls.append(model) or NS(model=model, stop_reason="end_turn",
                                                                   usage=NS(input_tokens=1, output_tokens=1))
     monkeypatch.setattr(llm_gateway, "DAILY_BUDGET_USD", 1.0)
-    monkeypatch.setattr(llm_gateway, "LLM_DOWNGRADE_MODEL", "VAI-1.3")
+    monkeypatch.setattr(llm_gateway, "LLM_DOWNGRADE_MODEL", "deepseek-flash")
     monkeypatch.setattr(llm_gateway.app_db, "spent_today", lambda: 1.0)
     gateway.create(agent="chat", messages=[])
-    assert calls == ["VAI-1.3"]
+    assert calls == ["deepseek-flash"]
 
 
 def test_spend_survives_restart(tmp_path, monkeypatch):
@@ -184,11 +184,11 @@ def test_chat_rate_limit_per_ip(client, monkeypatch):
 
 
 def test_chat_model_choice_is_limited_to_chat_models(client, monkeypatch):
-    monkeypatch.setattr(server, "CHAT_MODELS", ["VAI-1.3", "deepseek-flash"])
+    monkeypatch.setattr(server, "CHAT_MODELS", ["claude-haiku-5-5", "deepseek-flash"])
     body = client.get("/api/chat/models").json()
     ids = [m["id"] for m in body["models"]]
-    assert body["default"] == ids[0] == server.model_for("chat") and {"VAI-1.3", "deepseek-flash"} <= set(ids)
-    assert next(m for m in body["models"] if m["id"] == "VAI-1.3")["label"] == "VAI 1.3"
+    assert body["default"] == ids[0] == server.model_for("chat") and {"claude-haiku-5-5", "deepseek-flash"} <= set(ids)
+    assert next(m for m in body["models"] if m["id"] == "claude-haiku-5-5")["label"] == "Claude Haiku 5.5"
 
     used = []
     monkeypatch.setattr(agent_module.Agent, "run", lambda self, msg: used.append(self.model) or "ok")
