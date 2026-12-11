@@ -15,7 +15,7 @@ ingester:
 
 compactor:
   compaction:
-    block_retention: 24h
+    block_retention: 168h   # 7 ngày, bằng Prometheus: dashboard xem 7 ngày vẫn có trace
 
 storage:
   trace:

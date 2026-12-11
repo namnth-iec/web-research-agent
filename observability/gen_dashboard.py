@@ -60,8 +60,9 @@ def series(title, targets, x, y, w=12, h=8, unit="short", desc=""):
                    "targets": [target(e, l) for e, l in targets]})
 
 
-def traces(title, query, x, y, w=12, h=10):
-    panels.append({"id": nid(), "type": "traces", "title": title, "datasource": TEMPO,
+def trace_table(title, query, x, y, w=12, h=10):
+    # Panel "traces" chỉ vẽ một trace theo ID; kết quả tìm TraceQL là danh sách nên phải dùng bảng (bấm Trace ID để mở)
+    panels.append({"id": nid(), "type": "table", "title": title, "datasource": TEMPO,
                    "gridPos": {"x": x, "y": y, "w": w, "h": h},
                    "targets": [{"datasource": TEMPO, "queryType": "traceql", "query": query, "limit": 20, "refId": "A"}]})
 
@@ -182,10 +183,10 @@ series("Tokens / phút", [("sum(rate(agent_llm_input_tokens_total[$__rate_interv
                          ("sum(rate(agent_llm_output_tokens_total[$__rate_interval]) * 60)", "output")], 12, 61, w=12)
 
 # ── Traces ──
-row("Trace + span từng request (bấm vào trace để xem span)", 69)
-traces("Pipeline runs (pipeline.run → email → 7 agent → llm.call / tool.pipeline)", '{ name = "pipeline.run" }', 0, 70)
-traces("Chat requests (security.check → agent.run → llm.call / tool.pipeline)",
-       '{ name = "agent.run" && span.agent.name = "chat" }', 12, 70)
+row("Trace + span từng request (bấm Trace ID để xem span)", 69)
+trace_table("Pipeline runs (pipeline.run → email → 7 agent → llm.call / tool.pipeline)", '{ name = "pipeline.run" }', 0, 70)
+trace_table("Chat requests (security.check → agent.run → llm.call / tool.pipeline)",
+            '{ name = "agent.run" && span.agent.name = "chat" }', 12, 70)
 
 dashboard = {
     "uid": "ai-agent-overview",

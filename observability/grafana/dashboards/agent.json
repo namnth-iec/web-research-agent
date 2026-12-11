@@ -1602,7 +1602,7 @@
   {
    "id": 38,
    "type": "row",
-   "title": "Trace + span từng request (bấm vào trace để xem span)",
+   "title": "Trace + span từng request (bấm Trace ID để xem span)",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -1614,7 +1614,7 @@
   },
   {
    "id": 39,
-   "type": "traces",
+   "type": "table",
    "title": "Pipeline runs (pipeline.run → email → 7 agent → llm.call / tool.pipeline)",
    "datasource": {
     "uid": "tempo"
@@ -1639,7 +1639,7 @@
   },
   {
    "id": 40,
-   "type": "traces",
+   "type": "table",
    "title": "Chat requests (security.check → agent.run → llm.call / tool.pipeline)",
    "datasource": {
     "uid": "tempo"
