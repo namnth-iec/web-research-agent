@@ -28,7 +28,7 @@ from tools.memory import ALL_MEMORY_TOOLS
 from tools.report import ALL_REPORT_TOOLS
 from tools.web import ALL_WEB_TOOLS
 
-PROMPT_VERSION = "2026-11-20.v1"
+PROMPT_VERSION = "2026-12-11.v1"
 
 VIETNAMESE = "Write every text field in Vietnamese (keep proper names, product names and URLs as they are)."
 
@@ -154,8 +154,8 @@ def memory_agent(lead: EmailLead, web: WebFindings, company: CompanyContext, sco
 # ── 6. Report Agent ──────────────────────────────────────────────────────────
 
 REPORT_SYSTEM = f"""You are the Report Agent. Write a pre-meeting briefing about a company for our sales team,
-using ONLY the research provided. Sections: introduction, industry, products, recent news (last 30 days),
-contacts, meeting, key points to note before the meeting, open questions.
+using ONLY the research provided. Sections: introduction, industry, products, recent news (last 30 days, at most 3:
+the most relevant to the meeting first), contacts, meeting, key points to note before the meeting, open questions.
 Every fact must keep its sources: a URL from the web research, or one of the labels crm, calendar, email, kb.
 Do not add facts or URLs that are not in the research. If a section has no data, leave it empty and add an
 open question instead. Key points should be concrete and useful for the salesperson.

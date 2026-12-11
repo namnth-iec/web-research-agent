@@ -78,7 +78,7 @@ class Briefing(BaseModel):
     introduction: list[SourcedFact]
     industry: list[SourcedFact]
     products: list[SourcedFact]
-    recent_news: list[NewsItem]
+    recent_news: list[NewsItem] = Field(description="Tối đa 3 tin, liên quan nhất tới cuộc họp xếp trước.")
     contacts: list[Contact]
     meeting: str = Field(description="Thông tin cuộc họp sắp tới / đề xuất.")
     key_points: list[str] = Field(description="Điểm cần lưu ý trước họp.")

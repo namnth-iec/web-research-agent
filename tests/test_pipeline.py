@@ -156,3 +156,13 @@ def test_one_failing_email_does_not_break_run(env, monkeypatch):
     assert run["status"] == "done"
     # Email lỗi được nhả ra để lần sau thử lại
     assert app_db.claim_email("<bad.com>", "next-run")
+
+
+def test_check_sources_keeps_at_most_3_news():
+    from agents.briefing import check_sources
+    news = [S.NewsItem(title=f"Tin {i}", url=f"{REAL_URL}-{i}", date="2026-11-18", summary="") for i in range(5)]
+    b = S.Briefing(company_name="X", introduction=[], industry=[], products=[], recent_news=[
+        S.NewsItem(title="Tin bịa", url=FAKE_URL, date="2026-11-18", summary=""), *news],
+        contacts=[], meeting="", key_points=[], open_questions=[])
+    assert check_sources(b, {n.url for n in news}) == 1  # chỉ tin bịa tính là nguồn bị loại, tin bị cắt thì không
+    assert [n.title for n in b.recent_news] == ["Tin 0", "Tin 1", "Tin 2"]

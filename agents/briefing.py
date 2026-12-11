@@ -6,6 +6,7 @@ from datetime import date
 from agents.schemas import Briefing, EmailLead
 
 INTERNAL_SOURCES = {"crm": "CRM nội bộ", "calendar": "Google Calendar", "email": "Email của khách", "kb": "Knowledge Base"}
+MAX_NEWS = 3
 
 
 _URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
@@ -21,7 +22,8 @@ def _norm(url: str) -> str:
 
 
 def check_sources(briefing: Briefing, fetched_urls: set[str]) -> int:
-    """Giữ nguồn là URL thật đã lấy về hoặc nhãn nội bộ; tin tức có URL không có thật bị bỏ. Trả số nguồn bị loại."""
+    """Giữ nguồn là URL thật đã lấy về hoặc nhãn nội bộ; tin tức có URL không có thật bị bỏ, còn lại giữ tối đa
+    MAX_NEWS tin đầu (Report Agent xếp tin liên quan nhất lên trước). Trả số nguồn bị loại."""
     allowed = {_norm(u) for u in fetched_urls}
     removed = 0
     for facts in (briefing.introduction, briefing.industry, briefing.products):
@@ -31,7 +33,7 @@ def check_sources(briefing: Briefing, fetched_urls: set[str]) -> int:
             fact.sources = keep
     news = [n for n in briefing.recent_news if _norm(n.url) in allowed]
     removed += len(briefing.recent_news) - len(news)
-    briefing.recent_news = news
+    briefing.recent_news = news[:MAX_NEWS]
     return removed
 
 
