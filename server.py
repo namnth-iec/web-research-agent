@@ -74,14 +74,15 @@ FastAPIInstrumentor.instrument_app(app)  # auto-trace every HTTP request
 # ---- API Models ----
 
 class ChatRequest(BaseModel):
-    session_id: str = Field("default", max_length=100)
+    # Bắt buộc, không có mặc định: mọi client quên gửi sẽ dùng chung lịch sử "default" và đọc được ngữ cảnh của nhau.
+    session_id: str = Field(min_length=1, max_length=100)
     # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
     message: str = Field(max_length=4000)
     model: str | None = Field(None, max_length=100)  # một trong chat_models(); trống = model mặc định của chat
 
 
 class ClearRequest(BaseModel):
-    session_id: str = Field("default", max_length=100)
+    session_id: str = Field(min_length=1, max_length=100)
 
 
 class ChatResponse(BaseModel):
