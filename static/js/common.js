@@ -4,3 +4,5 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const GRAFANA = `http://${location.hostname}:3300`;
 $('agentops').href = GRAFANA + '/d/ai-agent-overview';
+// Web UI có sẵn của Qdrant; Qdrant chỉ mở ở localhost (không có auth) nên link chỉ chạy trên máy đang chạy stack
+$('qdrant').href = `http://${location.hostname}:6333/dashboard`;
