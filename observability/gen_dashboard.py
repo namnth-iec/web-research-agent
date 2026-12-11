@@ -74,14 +74,21 @@ DUR = "agent_request_duration_milliseconds"
 PCOST = "agent_pipeline_cost_usd"
 PDUR = "agent_pipeline_duration_milliseconds"
 
+
+def tot(selector):
+    """Tổng của counter/histogram trong khoảng thời gian đang chọn, sống qua restart. Mỗi process (app, run_eval,
+    stress test) là một chuỗi riêng đếm từ 0 và collector bỏ chuỗi im lặng quá 5 phút, nên đọc giá trị tức thời
+    chỉ thấy process đang chạy. Lấy đỉnh của từng chuỗi trong lịch sử Prometheus rồi cộng."""
+    return f"max_over_time({selector}[$__range])"
+
 # ── Tổng quan ──
-row("Tổng quan (cộng dồn từ khi app khởi động)", 0)
+row("Tổng quan (cộng dồn trong khoảng thời gian đang chọn)", 0)
 stat("Agents đang có", "count(count by (agent) (agent_info))", 0, 1, color="blue")
-stat("Request thành công", f'sum({REQ}{{status="ok"}})', 4, 1)
-stat("Request thất bại", f'sum({REQ}{{status="error"}})', 8, 1, steps=RED)
-stat("Tool call thành công", f'sum({TOOL}{{status="success"}})', 12, 1, color="purple")
-stat("Tool call thất bại", f'sum({TOOL}{{status="error"}})', 16, 1, steps=RED)
-stat("Tổng chi phí LLM", "sum(agent_llm_cost_usd_total)", 20, 1, unit="currencyUSD", decimals=4, color="orange")
+stat("Request thành công", f'sum({tot(REQ + '{status="ok"}')})', 4, 1)
+stat("Request thất bại", f'sum({tot(REQ + '{status="error"}')})', 8, 1, steps=RED)
+stat("Tool call thành công", f'sum({tot(TOOL + '{status="success"}')})', 12, 1, color="purple")
+stat("Tool call thất bại", f'sum({tot(TOOL + '{status="error"}')})', 16, 1, steps=RED)
+stat("Tổng chi phí LLM", f"sum({tot('agent_llm_cost_usd_total')})", 20, 1, unit="currencyUSD", decimals=4, color="orange")
 
 # ── Agents ──
 row("Agents", 5)
@@ -98,10 +105,10 @@ panels.append({
     ]},
     "targets": [
         target("max by (agent, model) (agent_info)", instant=True, fmt="table", ref="A"),
-        target(f'sum by (agent) ({REQ}{{status="ok"}})', instant=True, fmt="table", ref="B"),
-        target(f'sum by (agent) ({REQ}{{status="error"}})', instant=True, fmt="table", ref="C"),
-        target(f"sum by (agent) ({COST}_sum) / sum by (agent) ({COST}_count)", instant=True, fmt="table", ref="D"),
-        target(f"sum by (agent) ({DUR}_sum) / sum by (agent) ({DUR}_count)", instant=True, fmt="table", ref="E"),
+        target(f'sum by (agent) ({tot(REQ + '{status="ok"}')})', instant=True, fmt="table", ref="B"),
+        target(f'sum by (agent) ({tot(REQ + '{status="error"}')})', instant=True, fmt="table", ref="C"),
+        target(f"sum by (agent) ({tot(COST + '_sum')}) / sum by (agent) ({tot(COST + '_count')})", instant=True, fmt="table", ref="D"),
+        target(f"sum by (agent) ({tot(DUR + '_sum')}) / sum by (agent) ({tot(DUR + '_count')})", instant=True, fmt="table", ref="E"),
     ],
     "transformations": [
         {"id": "merge", "options": {}},
@@ -114,65 +121,65 @@ panels.append({
 
 # ── Requests ──
 row("Requests: thành công / thất bại", 15)
-bars("Request theo agent và trạng thái", [(f"sum by (agent, status) ({REQ})", "{{agent}} · {{status}}")], 0, 16, w=8)
-series("Requests / phút theo agent", [(f"sum by (agent, status) (rate({REQ}[2m]) * 60)", "{{agent}} · {{status}}")],
+bars("Request theo agent và trạng thái", [(f"sum by (agent, status) ({tot(REQ)})", "{{agent}} · {{status}}")], 0, 16, w=8)
+series("Requests / phút theo agent", [(f"sum by (agent, status) (rate({REQ}[$__rate_interval]) * 60)", "{{agent}} · {{status}}")],
        8, 16, w=10)
-bars("Pipeline runs theo trạng thái", [("sum by (status, trigger) (agent_pipeline_runs_total)", "{{status}} · {{trigger}}")],
+bars("Pipeline runs theo trạng thái", [(f"sum by (status, trigger) ({tot('agent_pipeline_runs_total')})", "{{status}} · {{trigger}}")],
      18, 16, w=6)
 
 # ── Tools ──
 row("Tool calls: thành công / thất bại", 24)
-bars("Tool calls theo tool và trạng thái", [(f"sum by (tool, status) ({TOOL})", "{{tool}} · {{status}}")], 0, 25, w=8)
-series("Tool calls / phút", [(f"sum by (tool, status) (rate({TOOL}[2m]) * 60)", "{{tool}} · {{status}}")], 8, 25, w=8)
-series("Tool latency P95", [("histogram_quantile(0.95, sum by (le, tool) (rate(agent_tool_latency_milliseconds_bucket[5m])))",
+bars("Tool calls theo tool và trạng thái", [(f"sum by (tool, status) ({tot(TOOL)})", "{{tool}} · {{status}}")], 0, 25, w=8)
+series("Tool calls / phút", [(f"sum by (tool, status) (rate({TOOL}[$__rate_interval]) * 60)", "{{tool}} · {{status}}")], 8, 25, w=8)
+series("Tool latency P95", [("histogram_quantile(0.95, sum by (le, tool) (rate(agent_tool_latency_milliseconds_bucket[$__rate_interval])))",
                              "{{tool}}")], 16, 25, w=8, unit="ms")
 
 # ── Chi phí ──
 row("Chi phí / request", 33)
-bars("Chi phí TB / request theo agent", [(f"sum by (agent) ({COST}_sum) / sum by (agent) ({COST}_count)", "{{agent}}")],
+bars("Chi phí TB / request theo agent", [(f"sum by (agent) ({tot(COST + '_sum')}) / sum by (agent) ({tot(COST + '_count')})", "{{agent}}")],
      0, 34, w=8, unit="currencyUSD", decimals=5)
-bars("Chi phí P95 / request theo agent", [(f"histogram_quantile(0.95, sum by (le, agent) ({COST}_bucket))", "{{agent}}")],
+bars("Chi phí P95 / request theo agent", [(f"histogram_quantile(0.95, sum by (le, agent) ({tot(COST + '_bucket')}))", "{{agent}}")],
      8, 34, w=8, unit="currencyUSD", decimals=4,
      desc="Ước lượng từ bucket histogram; số chính xác xem cột trung bình")
-stat("Chi phí TB / pipeline run", f"sum({PCOST}_sum) / sum({PCOST}_count)", 16, 34, unit="currencyUSD", decimals=4,
+stat("Chi phí TB / pipeline run", f"sum({tot(PCOST + '_sum')}) / sum({tot(PCOST + '_count')})", 16, 34, unit="currencyUSD", decimals=4,
      color="orange", desc="Một run = mọi email trong lần chạy, mỗi email qua 7 agent")
-stat("Chi phí TB / email (pipeline)", f'sum({COST}_sum{{agent=~"email|web_research|company_info|calendar|memory|report|human_approval"}}) '
-     f'/ sum({COST}_count{{agent="email"}})', 20, 34, unit="currencyUSD", decimals=4, color="orange",
+stat("Chi phí TB / email (pipeline)", f'sum({tot(COST + '_sum{agent=~"email|web_research|company_info|calendar|memory|report|human_approval"}')}) '
+     f'/ sum({tot(COST + '_count{agent="email"}')})', 20, 34, unit="currencyUSD", decimals=4, color="orange",
      desc="Tổng chi phí 7 agent chia số email đã qua Email Agent")
-series("Chi phí / phút theo agent", [("sum by (agent) (rate(agent_llm_cost_usd_total[2m]) * 60)", "{{agent}}")],
+series("Chi phí / phút theo agent", [("sum by (agent) (rate(agent_llm_cost_usd_total[$__rate_interval]) * 60)", "{{agent}}")],
        16, 38, w=8, h=4, unit="currencyUSD")
 
 # ── Thời gian ──
 row("Thời gian / request", 42)
-bars("Thời gian TB / request theo agent", [(f"sum by (agent) ({DUR}_sum) / sum by (agent) ({DUR}_count)", "{{agent}}")],
+bars("Thời gian TB / request theo agent", [(f"sum by (agent) ({tot(DUR + '_sum')}) / sum by (agent) ({tot(DUR + '_count')})", "{{agent}}")],
      0, 43, w=8, unit="ms")
-bars("Thời gian P95 / request theo agent", [(f"histogram_quantile(0.95, sum by (le, agent) ({DUR}_bucket))", "{{agent}}")],
+bars("Thời gian P95 / request theo agent", [(f"histogram_quantile(0.95, sum by (le, agent) ({tot(DUR + '_bucket')}))", "{{agent}}")],
      8, 43, w=8, unit="ms")
-stat("Thời gian TB / pipeline run", f"sum({PDUR}_sum) / sum({PDUR}_count)", 16, 43, unit="ms", color="blue")
-stat("Thời gian TB / câu chat", f'sum({DUR}_sum{{agent="chat"}}) / sum({DUR}_count{{agent="chat"}})', 20, 43, unit="ms",
+stat("Thời gian TB / pipeline run", f"sum({tot(PDUR + '_sum')}) / sum({tot(PDUR + '_count')})", 16, 43, unit="ms", color="blue")
+stat("Thời gian TB / câu chat", f'sum({tot(DUR + '_sum{agent="chat"}')}) / sum({tot(DUR + '_count{agent="chat"}')})', 20, 43, unit="ms",
      color="blue")
 series("LLM latency P50 / P95", [
-    ("histogram_quantile(0.50, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[5m])))", "P50"),
-    ("histogram_quantile(0.95, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[5m])))", "P95"),
+    ("histogram_quantile(0.50, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[$__rate_interval])))", "P50"),
+    ("histogram_quantile(0.95, sum by (le) (rate(agent_llm_latency_milliseconds_bucket[$__rate_interval])))", "P95"),
 ], 16, 47, w=8, h=4, unit="ms")
 
 # ── Security & Approvals ──
 row("Security Harness & Human Approval", 51)
-stat("Đã chặn", 'sum(agent_security_events_total{action="blocked"})', 0, 52, steps=RED,
+stat("Đã chặn", f'sum({tot('agent_security_events_total{action="blocked"}')})', 0, 52, steps=RED,
      desc="Chat injection, secret trong tham số tool, rate limit, vượt ngân sách ngày")
-stat("Đã gắn cờ", 'sum(agent_security_events_total{action="flagged"})', 0, 56,
+stat("Đã gắn cờ", f'sum({tot('agent_security_events_total{action="flagged"}')})', 0, 56,
      steps=[{"color": "green", "value": None}, {"color": "orange", "value": 1}],
      desc="Email / file đính kèm / trang web có câu ra lệnh cho AI: pipeline vẫn chạy, briefing bị gắn cờ")
-bars("Sự kiện bảo mật theo nguồn và rule", [("sum by (source, rule, action) (agent_security_events_total)",
+bars("Sự kiện bảo mật theo nguồn và rule", [(f"sum by (source, rule, action) ({tot('agent_security_events_total')})",
                                              "{{action}} · {{source}} · {{rule}}")], 4, 52, w=10)
-bars("Approvals theo trạng thái", [("sum by (status) (agent_approvals_total)", "{{status}}")], 14, 52, w=10)
+bars("Approvals theo trạng thái", [(f"sum by (status) ({tot('agent_approvals_total')})", "{{status}}")], 14, 52, w=10)
 
 # ── LLM ──
 row("LLM", 60)
-series("LLM calls / phút theo agent", [("sum by (agent) (rate(agent_llm_calls_total[2m]) * 60)", "{{agent}}")],
+series("LLM calls / phút theo agent", [("sum by (agent) (rate(agent_llm_calls_total[$__rate_interval]) * 60)", "{{agent}}")],
        0, 61, w=12)
-series("Tokens / phút", [("sum(rate(agent_llm_input_tokens_total[2m]) * 60)", "input"),
-                         ("sum(rate(agent_llm_output_tokens_total[2m]) * 60)", "output")], 12, 61, w=12)
+series("Tokens / phút", [("sum(rate(agent_llm_input_tokens_total[$__rate_interval]) * 60)", "input"),
+                         ("sum(rate(agent_llm_output_tokens_total[$__rate_interval]) * 60)", "output")], 12, 61, w=12)
 
 # ── Traces ──
 row("Trace + span từng request (bấm vào trace để xem span)", 69)
@@ -187,7 +194,7 @@ dashboard = {
     "tags": ["ai-agent", "opentelemetry", "agentops"],
     "timezone": "browser",
     "refresh": "10s",
-    "time": {"from": "now-1h", "to": "now"},
+    "time": {"from": "now-24h", "to": "now"},
     "schemaVersion": 38,
     "panels": panels,
 }
