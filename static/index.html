@@ -1,292 +1,225 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Agent</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Web Research Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<style>
+  :root { --bg:#fafaf7; --surface:#fff; --raised:#efeee9; --line:#e3e1da; --text:#1c1b18; --muted:#66635b;
+          --accent:#1e6b57; --on-accent:#fff; --warn-bg:#fbefd5; --warn:#6e4b00; --bad:#b42318;
+          --shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05); color-scheme:light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --surface:#1d1d1b; --raised:#292926; --line:#302f2b; --text:#eceae4; --muted:#a3a098;
+            --accent:#6cc7ac; --on-accent:#0f1f1a; --warn-bg:#3a2f17; --warn:#f0c870; --bad:#ff8a80;
+            --shadow:0 8px 24px rgba(0,0,0,.35); color-scheme:dark; }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; display:flex; flex-direction:column; background:var(--bg); color:var(--text);
+         font:15px/1.65 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  a { color:var(--accent); }
+  button, textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  code { font:13px ui-monospace, Consolas, monospace; }
 
-        body {
-            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-            background: #0f172a;
-            color: #e2e8f0;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
+  /* Header */
+  header { display:flex; align-items:center; gap:28px; padding:6px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:600; letter-spacing:-.01em; }
+  nav { display:flex; gap:2px; font-size:14px; }
+  nav a { padding:10px 14px; border-radius:8px; color:var(--muted); text-decoration:none; }
+  nav a:hover { color:var(--text); }
+  nav a[aria-current] { background:var(--raised); color:var(--text); font-weight:500; }
+  .header-actions { margin-left:auto; display:flex; gap:8px; }
+  .btn { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid var(--line);
+         border-radius:10px; background:var(--surface); font-size:14px; }
+  .btn:hover { background:var(--raised); }
+  .icon-btn { display:grid; place-items:center; width:36px; height:36px; border:0; border-radius:8px; background:transparent; color:var(--muted); }
+  .icon-btn:hover { background:var(--raised); color:var(--text); }
 
-        /* Header */
-        .header {
-            background: #1e293b;
-            border-bottom: 1px solid #334155;
-            padding: 16px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        .header h1 {
-            font-size: 18px;
-            font-weight: 600;
-            color: #f1f5f9;
-        }
-        .header-actions {
-            display: flex;
-            gap: 8px;
-        }
-        .btn {
-            padding: 6px 14px;
-            border-radius: 6px;
-            border: 1px solid #475569;
-            background: #334155;
-            color: #cbd5e1;
-            font-size: 13px;
-            cursor: pointer;
-            transition: all 0.15s;
-        }
-        .btn:hover { background: #475569; color: #f1f5f9; }
-        .btn-danger { border-color: #ef4444; color: #fca5a5; }
-        .model-tag { font-size: 11px; color: #94a3b8; margin-top: 6px; }
-        .btn-danger:hover { background: #dc2626; color: #fff; }
+  /* Hội thoại: một cột giữa, câu trả lời không bọc bong bóng */
+  .chat { flex:1; overflow-y:auto; padding:40px 24px 24px; }
+  .thread { max-width:760px; margin:0 auto; display:flex; flex-direction:column; gap:32px; }
+  .msg-user { align-self:flex-end; max-width:80%; background:var(--raised); padding:12px 16px;
+              border-radius:16px 16px 4px 16px; white-space:pre-wrap; word-break:break-word; }
+  .msg-bot { display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .msg-bot.error .md { color:var(--bad); }
+  .tools-line { font-size:13px; color:var(--muted); }
+  .tools-line code { font-size:12px; color:var(--accent); }
+  .md { overflow-wrap:anywhere; }
+  .md > :first-child { margin-top:0; } .md > :last-child { margin-bottom:0; }
+  .md p { margin:0 0 12px; }
+  .md h1, .md h2, .md h3, .md h4 { font-size:16px; font-weight:600; margin:20px 0 8px; }
+  .md ul, .md ol { margin:0 0 12px; padding-left:22px; }
+  .md li { margin:4px 0; }
+  .md strong { font-weight:600; }
+  .md code { background:var(--raised); padding:1px 5px; border-radius:4px; }
+  .md pre { background:var(--raised); padding:12px 14px; border-radius:10px; overflow-x:auto; }
+  .md pre code { background:none; padding:0; }
+  .md table { border-collapse:collapse; display:block; overflow-x:auto; margin:0 0 12px; font-size:14px; }
+  .md th, .md td { border:1px solid var(--line); padding:6px 10px; text-align:left; }
+  .md blockquote { margin:0 0 12px; padding-left:14px; border-left:3px solid var(--line); color:var(--muted); }
+  .msg-meta { display:flex; align-items:center; gap:4px; font-size:13px; color:var(--muted); }
+  .msg-meta span { margin-right:6px; }
+  .thinking { color:var(--muted); font-size:14px; animation:pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.45; } }
+  @media (prefers-reduced-motion: reduce) { .thinking { animation:none; } }
 
-        /* Chat area */
-        .chat-container {
-            flex: 1;
-            overflow-y: auto;
-            padding: 24px;
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
+  /* Màn hình trống: lời chào + ô nhập + gợi ý dồn vào giữa */
+  .welcome { display:none; }
+  body.empty .chat { flex:0 0 auto; margin-top:auto; overflow:visible; padding-bottom:0; }
+  body.empty .welcome { display:block; max-width:680px; margin:0 auto; }
+  body.empty .composer { margin-bottom:auto; }
+  body.empty .composer-box, body.empty .suggest { max-width:680px; }
+  body.empty .note { display:none; }
+  .welcome h1 { margin:0 0 6px; font-size:30px; font-weight:600; letter-spacing:-.02em; }
+  .welcome p { margin:0; color:var(--muted); }
+  .suggest { display:none; width:100%; flex-direction:column; }
+  body.empty .suggest { display:flex; }
+  .suggest button { display:flex; align-items:center; gap:14px; min-height:52px; padding:8px 12px; border:0;
+                    border-bottom:1px solid var(--line); background:transparent; text-align:left; }
+  .suggest button:last-child { border-bottom:0; }
+  .suggest button:hover { background:var(--raised); }
+  .suggest svg { color:var(--muted); flex:none; }
+  .suggest .what { flex:1; }
+  .suggest .src { font-size:13px; color:var(--muted); }
 
-        .message {
-            max-width: 80%;
-            padding: 12px 16px;
-            border-radius: 12px;
-            line-height: 1.6;
-            font-size: 14px;
-            white-space: pre-wrap;
-            word-break: break-word;
-        }
-        .message.user {
-            align-self: flex-end;
-            background: #3b82f6;
-            color: #fff;
-            border-bottom-right-radius: 4px;
-        }
-        .message.assistant {
-            align-self: flex-start;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-bottom-left-radius: 4px;
-        }
+  /* Ô nhập: một khung, model và nút gửi nằm bên trong */
+  .composer { display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 24px 16px; }
+  .composer-box { width:100%; max-width:760px; border:1px solid var(--line); border-radius:18px; background:var(--surface); box-shadow:var(--shadow); }
+  .composer-box:focus-within { border-color:var(--accent); }
+  .composer textarea { display:block; width:100%; border:0; outline:none; resize:none; background:transparent;
+                       padding:14px 18px 4px; min-height:52px; max-height:200px; }
+  .composer textarea::placeholder { color:var(--muted); }
+  .composer-row { display:flex; align-items:center; justify-content:space-between; padding:6px 8px 8px 10px; }
+  .send-btn { margin-left:auto; display:grid; place-items:center; width:44px; height:44px; border:0; border-radius:50%; background:var(--accent); color:var(--on-accent); }
+  .send-btn:disabled { opacity:.4; cursor:default; }
+  .note { font-size:12px; color:var(--muted); }
 
-        .message .tools-badge {
-            display: inline-flex;
-            gap: 4px;
-            flex-wrap: wrap;
-            margin-top: 8px;
-        }
-        .tool-tag {
-            font-size: 11px;
-            padding: 2px 8px;
-            background: #065f46;
-            color: #6ee7b7;
-            border-radius: 10px;
-            font-family: monospace;
-        }
+  .model-picker { position:relative; }
+  .model-btn { display:flex; align-items:center; gap:6px; min-height:36px; padding:0 12px; border:0; border-radius:999px;
+               background:var(--raised); font-size:13px; white-space:nowrap; }
+  .model-btn .chev { transition:transform .15s; }
+  .model-btn[aria-expanded="true"] .chev { transform:rotate(180deg); }
+  .model-menu { position:absolute; left:0; bottom:calc(100% + 8px); min-width:330px; z-index:50; padding:6px;
+                background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
+  .model-item { display:grid; grid-template-columns:18px 1fr; column-gap:10px; width:100%; padding:10px 12px; border:0;
+                border-radius:10px; background:none; text-align:left; }
+  .model-item:hover, .model-item:focus-visible { background:var(--raised); outline:none; }
+  .model-item .check { grid-row:span 2; align-self:center; color:var(--accent); visibility:hidden; }
+  .model-item[aria-selected="true"] .check { visibility:visible; }
+  .model-item .title { font-size:14px; }
+  .model-item .desc { font-size:12px; color:var(--muted); }
 
-        /* Typing indicator */
-        .typing {
-            align-self: flex-start;
-            padding: 12px 16px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 12px;
-            border-bottom-left-radius: 4px;
-            display: none;
-        }
-        .typing.active { display: flex; gap: 4px; align-items: center; }
-        .typing span {
-            width: 8px; height: 8px;
-            background: #64748b;
-            border-radius: 50%;
-            animation: bounce 1.4s infinite ease-in-out;
-        }
-        .typing span:nth-child(2) { animation-delay: 0.2s; }
-        .typing span:nth-child(3) { animation-delay: 0.4s; }
-        @keyframes bounce {
-            0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
-            40% { transform: scale(1); opacity: 1; }
-        }
+  /* Nhật ký tool */
+  .audit-panel { position:fixed; inset:0 0 0 auto; width:min(440px, 100%); z-index:100; display:flex; flex-direction:column;
+                 background:var(--surface); border-left:1px solid var(--line); box-shadow:var(--shadow); }
+  .audit-panel[hidden] { display:none; }
+  .panel-header { display:flex; justify-content:space-between; align-items:center; padding:10px 12px 10px 20px; border-bottom:1px solid var(--line); }
+  .panel-header h2 { margin:0; font-size:15px; font-weight:600; }
+  .panel-body { flex:1; overflow-y:auto; padding:8px 20px; font-size:13px; color:var(--muted); }
+  .audit-entry { padding:10px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  .audit-entry .top { display:flex; justify-content:space-between; gap:8px; color:var(--text); }
+  .audit-entry code { color:var(--accent); }
+  .status-ok { color:var(--accent); } .status-fail { color:var(--bad); }
 
-        /* Input area */
-        .input-area {
-            background: #1e293b;
-            border-top: 1px solid #334155;
-            padding: 16px 24px;
-            display: flex;
-            gap: 12px;
-        }
-        .input-area textarea {
-            flex: 1;
-            padding: 10px 14px;
-            border-radius: 10px;
-            border: 1px solid #475569;
-            background: #0f172a;
-            color: #e2e8f0;
-            font-size: 14px;
-            font-family: inherit;
-            resize: none;
-            outline: none;
-            min-height: 44px;
-            max-height: 120px;
-        }
-        .input-area textarea:focus { border-color: #3b82f6; }
-        .input-area textarea::placeholder { color: #64748b; }
-
-        .send-btn {
-            padding: 10px 20px;
-            background: #3b82f6;
-            color: #fff;
-            border: none;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.15s;
-            align-self: flex-end;
-        }
-        .send-btn:hover { background: #2563eb; }
-        .send-btn:disabled { background: #475569; cursor: not-allowed; }
-
-        /* Chọn model kiểu Gemini: nút tròn trong thanh nhập, menu mở lên trên */
-        .model-picker { position: relative; align-self: flex-end; }
-        .model-btn {
-            display: flex; align-items: center; gap: 6px;
-            padding: 10px 14px; border-radius: 999px;
-            border: 1px solid #475569; background: #334155; color: #e2e8f0;
-            font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap;
-        }
-        .model-btn:hover { background: #475569; }
-        .model-btn .chev { transition: transform 0.15s; }
-        .model-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
-        .model-menu {
-            position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 330px; z-index: 50;
-            background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 6px;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-        }
-        .model-item {
-            display: grid; grid-template-columns: 18px 1fr; column-gap: 10px; row-gap: 2px;
-            width: 100%; padding: 10px 12px; border: 0; border-radius: 10px;
-            background: none; color: #e2e8f0; font-family: inherit; text-align: left; cursor: pointer;
-        }
-        .model-item:hover, .model-item:focus-visible { background: #334155; outline: none; }
-        .model-item .check { grid-row: span 2; align-self: center; color: #60a5fa; visibility: hidden; }
-        .model-item[aria-selected="true"] .check { visibility: visible; }
-        .model-item .title { font-size: 14px; }
-        .model-item .desc { font-size: 12px; color: #94a3b8; }
-
-        /* Audit panel */
-        .audit-panel {
-            display: none;
-            position: fixed;
-            right: 0; top: 0; bottom: 0;
-            width: 420px;
-            background: #1e293b;
-            border-left: 1px solid #334155;
-            z-index: 100;
-            flex-direction: column;
-        }
-        .audit-panel.open { display: flex; }
-        .audit-panel .panel-header {
-            padding: 16px;
-            border-bottom: 1px solid #334155;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .audit-panel .panel-header h2 { font-size: 16px; }
-        .audit-panel .panel-body {
-            flex: 1;
-            overflow-y: auto;
-            padding: 12px;
-            font-family: monospace;
-            font-size: 12px;
-            color: #94a3b8;
-        }
-        .audit-entry {
-            padding: 8px;
-            border-bottom: 1px solid #334155;
-            margin-bottom: 4px;
-        }
-        .audit-entry .status-ok { color: #4ade80; }
-        .audit-entry .status-fail { color: #f87171; }
-
-        /* Welcome */
-        .welcome {
-            text-align: center;
-            color: #64748b;
-            margin: auto;
-            padding: 40px;
-        }
-        .welcome h2 { color: #94a3b8; margin-bottom: 12px; font-size: 20px; }
-    </style>
+  @media (max-width:700px) {
+    header { gap:8px 16px; padding:6px 12px; } .chat { padding:24px 12px 12px; } .composer { padding:8px 12px 12px; }
+    .btn .label { display:none; } .msg-user { max-width:90%; } .model-menu { min-width:min(330px, calc(100vw - 32px)); }
+  }
+</style>
 </head>
-<body>
+<body class="empty">
 
-<!-- Header -->
-<div class="header">
-    <div>
-        <h1>AI Agent</h1>
-    </div>
-    <div class="header-actions">
-        <a class="btn" href="/briefings" style="text-decoration:none">Briefings →</a>
-        <button class="btn" onclick="toggleAudit()">Audit Log</button>
-        <button class="btn btn-danger" onclick="clearChat()">Clear</button>
-    </div>
+<header>
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M15.5 15.5l5 5" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></svg>
+    Web Research Agent
+  </div>
+  <nav>
+    <a href="/" aria-current="page">Chat</a>
+    <a href="/briefings">Briefings</a>
+    <a id="agentops" target="_blank" rel="noopener">AgentOps ↗</a>
+  </nav>
+  <div class="header-actions">
+    <button class="btn" onclick="toggleAudit()" aria-label="Nhật ký tool">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span class="label">Nhật ký tool</span>
+    </button>
+    <button class="btn" onclick="clearChat()" aria-label="Cuộc trò chuyện mới">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="label">Cuộc trò chuyện mới</span>
+    </button>
+  </div>
+</header>
+
+<div class="chat" id="chat">
+  <div class="welcome">
+    <h1>Hôm nay cần tìm hiểu gì?</h1>
+    <p>Agent xem lịch họp, tra CRM, tìm trên web, đọc tài liệu trong Drive và trả lời kèm nguồn.</p>
+  </div>
+  <div class="thread" id="thread" aria-live="polite"></div>
 </div>
 
-<!-- Chat -->
-<div class="chat-container" id="chatContainer">
-    <div class="welcome" id="welcome">
-        <h2>AI Agent</h2>
-    </div>
-</div>
-
-<!-- Typing indicator -->
-<div class="typing" id="typing">
-    <span></span><span></span><span></span>
-</div>
-
-<!-- Input -->
-<div class="input-area">
-    <textarea id="input" placeholder="Type a message..." rows="1" maxlength="4000"
-        onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage()}"
-        oninput="autoResize(this)"></textarea>
-    <div class="model-picker" id="modelPicker" hidden>
+<div class="composer">
+  <div class="composer-box">
+    <textarea id="input" rows="1" maxlength="4000" aria-label="Tin nhắn cho agent"
+      placeholder="Ví dụ: Công ty Minh An Logistics làm gì, gần đây có tin gì?"
+      onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();sendMessage()}"
+      oninput="autoResize(this)"></textarea>
+    <div class="composer-row">
+      <div class="model-picker" id="modelPicker" hidden>
         <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false"
-            onclick="toggleModelMenu()"><span id="modelLabel">Tự động</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          onclick="toggleModelMenu()"><span id="modelLabel">Tự động</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
         <div class="model-menu" id="modelMenu" role="listbox" aria-label="Chọn model" hidden></div>
+      </div>
+      <button class="send-btn" id="sendBtn" onclick="sendMessage()" aria-label="Gửi">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
     </div>
-    <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
+  </div>
+  <div class="suggest">
+    <button type="button" data-prompt="Tuần này tôi có những buổi họp nào với khách?">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>
+      <span class="what">Xem các buổi họp tuần này</span><span class="src">lịch</span>
+    </button>
+    <button type="button" data-prompt="Tìm hiểu nhanh công ty ">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      <span class="what">Nghiên cứu một công ty trước buổi họp</span><span class="src">web, CRM</span>
+    </button>
+    <button type="button" data-prompt="Trong Drive có tài liệu nào về ">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+      <span class="what">Tìm và tóm tắt tài liệu trong Drive</span><span class="src">Drive</span>
+    </button>
+  </div>
+  <div class="note">Agent có thể sai. Kiểm tra nguồn trước khi gửi cho khách.</div>
 </div>
 
-<!-- Audit Panel -->
-<div class="audit-panel" id="auditPanel">
-    <div class="panel-header">
-        <h2>Audit Log</h2>
-        <button class="btn" onclick="toggleAudit()">Close</button>
-    </div>
-    <div class="panel-body" id="auditBody">Loading...</div>
-</div>
+<aside class="audit-panel" id="auditPanel" hidden aria-label="Nhật ký tool">
+  <div class="panel-header">
+    <h2>Nhật ký tool</h2>
+    <button class="icon-btn" onclick="toggleAudit()" aria-label="Đóng">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="panel-body" id="auditBody">Đang tải…</div>
+</aside>
 
 <script>
 // Ngẫu nhiên thật: lịch sử chat lưu ở server theo session_id, đoán được id là đọc được ngữ cảnh người khác
 const SESSION_ID = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 const API = '';
+const $ = (id) => document.getElementById(id);
 // Tham số tool do LLM viết từ dữ liệu người ngoài: luôn escape trước khi đưa vào innerHTML
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+$('agentops').href = `http://${location.hostname}:3300/d/ai-agent-overview`;
+
+const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
+const ICON_DONE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 
 // Menu chọn model kiểu Gemini. "Tự động" (id rỗng) = để server dùng model mặc định của chat;
 // các mục còn lại lấy từ CHAT_MODELS. Chỉ hiện khi có từ 2 model; nhớ lựa chọn trong trình duyệt.
@@ -300,12 +233,12 @@ async function loadModels() {
     try { chatModel = localStorage.getItem('chatModel') || ''; } catch (e) {}
     if (!modelOptions.some(m => m.id === chatModel)) chatModel = '';
     renderModelMenu();
-    document.getElementById('modelPicker').hidden = models.length < 2;
+    $('modelPicker').hidden = models.length < 2;
 }
 
 function renderModelMenu() {
-    document.getElementById('modelLabel').textContent = modelOptions.find(m => m.id === chatModel).label;
-    document.getElementById('modelMenu').innerHTML = modelOptions.map(m => `
+    $('modelLabel').textContent = modelOptions.find(m => m.id === chatModel).label;
+    $('modelMenu').innerHTML = modelOptions.map(m => `
         <button type="button" class="model-item" role="option" aria-selected="${m.id === chatModel}" data-id="${esc(m.id)}">
             <span class="check" aria-hidden="true">✓</span>
             <span class="title">${esc(m.label)}</span>
@@ -314,85 +247,108 @@ function renderModelMenu() {
 }
 
 function toggleModelMenu(open) {
-    const menu = document.getElementById('modelMenu');
+    const menu = $('modelMenu');
     const show = open ?? menu.hidden;
     menu.hidden = !show;
-    document.getElementById('modelBtn').setAttribute('aria-expanded', String(show));
+    $('modelBtn').setAttribute('aria-expanded', String(show));
     if (show) menu.querySelector('[aria-selected="true"]')?.focus();
 }
 
-document.getElementById('modelMenu').addEventListener('click', (e) => {
+$('modelMenu').addEventListener('click', (e) => {
     const item = e.target.closest('.model-item');
     if (!item) return;
     chatModel = item.dataset.id;
     try { localStorage.setItem('chatModel', chatModel); } catch (err) {}
     renderModelMenu();
     toggleModelMenu(false);
-    document.getElementById('input').focus();
+    $('input').focus();
 });
 // Bấm ra ngoài hoặc Esc thì đóng menu
 document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker')) toggleModelMenu(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleModelMenu(false); });
 loadModels();
 
+// Gợi ý ở màn hình trống: điền sẵn câu hỏi để người dùng viết nốt
+document.querySelector('.suggest').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const input = $('input');
+    input.value = b.dataset.prompt;
+    autoResize(input);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+});
+
 function autoResize(el) {
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
 }
 
-function addMessage(text, role, toolsUsed = [], model = '') {
-    document.getElementById('welcome')?.remove();
+function scrollDown() { $('chat').scrollTop = $('chat').scrollHeight; }
 
-    const container = document.getElementById('chatContainer');
+// Câu trả lời có nội dung lấy từ web/email: markdown qua DOMPurify, link mở tab mới
+function renderMarkdown(text) {
+    const box = document.createElement('div');
+    box.className = 'md';
+    box.innerHTML = DOMPurify.sanitize(marked.parse(text || ''));
+    box.querySelectorAll('a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+    return box;
+}
+
+function addUserMessage(text) {
+    document.body.classList.remove('empty');
     const div = document.createElement('div');
-    div.className = 'message ' + role;
+    div.className = 'msg-user';
     div.textContent = text;
-
-    if (toolsUsed.length > 0) {
-        const badge = document.createElement('div');
-        badge.className = 'tools-badge';
-        toolsUsed.forEach(t => {
-            const tag = document.createElement('span');
-            tag.className = 'tool-tag';
-            tag.textContent = t;
-            badge.appendChild(tag);
-        });
-        div.appendChild(badge);
-    }
-    if (model) {
-        const tag = document.createElement('div');
-        tag.className = 'model-tag';
-        tag.textContent = model;
-        div.appendChild(tag);
-    }
-
-    container.appendChild(div);
-    container.scrollTop = container.scrollHeight;
+    $('thread').appendChild(div);
+    scrollDown();
 }
 
-function setTyping(active) {
-    const el = document.getElementById('typing');
-    const container = document.getElementById('chatContainer');
-    if (active) {
-        el.classList.add('active');
-        container.appendChild(el);
-        container.scrollTop = container.scrollHeight;
-    } else {
-        el.classList.remove('active');
+function addBotMessage(text, { tools = [], model = '', seconds = null, error = false } = {}) {
+    const msg = document.createElement('article');
+    msg.className = 'msg-bot' + (error ? ' error' : '');
+    if (tools.length) {
+        const count = tools.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {});
+        const line = document.createElement('div');
+        line.className = 'tools-line';
+        line.innerHTML = `Đã dùng ${tools.length} công cụ · ` + Object.entries(count)
+            .map(([t, n]) => `<code>${esc(t)}</code>${n > 1 ? ' ×' + n : ''}`).join(', ');
+        msg.appendChild(line);
     }
+    msg.appendChild(renderMarkdown(text));
+    if (!error) {
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        meta.innerHTML = `<span>${esc([model, seconds != null && seconds.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' giây'].filter(Boolean).join(' · '))}</span>
+            <button type="button" class="icon-btn" aria-label="Sao chép câu trả lời" title="Sao chép">${ICON_COPY}</button>`;
+        const copy = meta.querySelector('button');
+        copy.onclick = async () => {
+            try { await navigator.clipboard.writeText(text); } catch (e) { return; }
+            copy.innerHTML = ICON_DONE;
+            setTimeout(() => { copy.innerHTML = ICON_COPY; }, 1500);
+        };
+        msg.appendChild(meta);
+    }
+    $('thread').appendChild(msg);
+    scrollDown();
 }
 
 async function sendMessage() {
-    const input = document.getElementById('input');
-    const btn = document.getElementById('sendBtn');
+    const input = $('input');
+    const btn = $('sendBtn');
     const message = input.value.trim();
-    if (!message) return;
+    if (!message || btn.disabled) return;
 
-    addMessage(message, 'user');
+    addUserMessage(message);
     input.value = '';
     input.style.height = 'auto';
     btn.disabled = true;
-    setTyping(true);
+    const thinking = document.createElement('div');
+    thinking.className = 'thinking';
+    thinking.textContent = 'Đang tìm hiểu…';
+    $('thread').appendChild(thinking);
+    scrollDown();
+    const t0 = performance.now();
 
     try {
         const res = await fetch(API + '/api/chat', {
@@ -402,11 +358,12 @@ async function sendMessage() {
         });
         const data = await res.json();
         const served = modelOptions.find(m => m.id === data.model)?.label || data.model;
-        addMessage(data.response ?? data.detail, 'assistant', data.tools_used, served);
+        addBotMessage(data.response ?? data.detail, {
+            tools: data.tools_used || [], model: served, seconds: (performance.now() - t0) / 1000, error: !res.ok });
     } catch (err) {
-        addMessage('Error: ' + err.message, 'assistant');
+        addBotMessage('Không kết nối được tới server: ' + err.message, { error: true });
     } finally {
-        setTyping(false);
+        thinking.remove();
         btn.disabled = false;
         input.focus();
     }
@@ -420,50 +377,40 @@ async function clearChat() {
             body: JSON.stringify({ session_id: SESSION_ID })
         });
     } catch(e) {}
-
-    const container = document.getElementById('chatContainer');
-    container.innerHTML = `
-        <div class="welcome" id="welcome">
-            <h2>AI Agent</h2>
-        </div>`;
+    $('thread').innerHTML = '';
+    document.body.classList.add('empty');
+    $('input').focus();
 }
 
 async function toggleAudit() {
-    const panel = document.getElementById('auditPanel');
-    panel.classList.toggle('open');
-
-    if (panel.classList.contains('open')) {
-        try {
-            // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
-            let token = '';
-            try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
-            const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID, { headers: { 'X-Approval-Token': token } });
-            const body = document.getElementById('auditBody');
-            if (!res.ok) {
-                body.textContent = 'Cần approval token: nhập token ở trang /briefings rồi mở lại.';
-                return;
-            }
-            const data = await res.json();
-
-            if (data.audit_log.length === 0) {
-                body.textContent = 'No audit logs yet.';
-                return;
-            }
-
-            body.innerHTML = data.audit_log.map(entry => `
-                <div class="audit-entry">
-                    <div><strong>${esc(entry.tool)}</strong>
-                        <span class="${entry.status === 'success' ? 'status-ok' : 'status-fail'}">
-                            [${esc(entry.status)}]
-                        </span>
-                    </div>
-                    <div>User: ${esc(entry.user_id)} (${esc(entry.role)}) | ${esc(entry.timestamp.split('T')[1]?.split('.')[0] || '')}</div>
-                    <div>Args: ${esc(JSON.stringify(entry.arguments).substring(0, 100))}</div>
-                </div>
-            `).join('');
-        } catch(e) {
-            document.getElementById('auditBody').textContent = 'Error loading audit log.';
+    const panel = $('auditPanel');
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    const body = $('auditBody');
+    body.textContent = 'Đang tải…';
+    try {
+        // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
+        let token = '';
+        try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
+        const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID, { headers: { 'X-Approval-Token': token } });
+        if (!res.ok) {
+            body.textContent = 'Cần approval token: nhập token ở trang Briefings (nút cài đặt) rồi mở lại.';
+            return;
         }
+        const data = await res.json();
+        if (data.audit_log.length === 0) {
+            body.textContent = 'Chưa có lượt gọi tool nào.';
+            return;
+        }
+        body.innerHTML = data.audit_log.slice().reverse().map(entry => `
+            <div class="audit-entry">
+                <div class="top"><code>${esc(entry.tool)}</code>
+                    <span class="${entry.status === 'success' ? 'status-ok' : 'status-fail'}">${esc(entry.status)}</span></div>
+                <div>${esc(entry.user_id)} (${esc(entry.role)}) · ${esc(entry.timestamp.split('T')[1]?.split('.')[0] || '')}</div>
+                <div>${esc(JSON.stringify(entry.arguments).substring(0, 160))}</div>
+            </div>`).join('');
+    } catch(e) {
+        body.textContent = 'Không tải được nhật ký tool.';
     }
 }
 </script>
