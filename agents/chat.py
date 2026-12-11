@@ -5,7 +5,7 @@ from datetime import date
 from agent import Agent
 from config import SECURITY_LLM_CLASSIFIER
 from security.guard import REFUSAL, Verdict, check_text
-from security.sanitize import sanitize_output
+from security.sanitize import UNTRUSTED_RULE, sanitize_output
 from telemetry import tracer
 from tools.calendar import ALL_CALENDAR_TOOLS
 from tools.company import ALL_COMPANY_TOOLS
@@ -32,7 +32,7 @@ Guidelines:
 
 def build_chat_agent(model: str | None = None) -> Agent:
     tools = ALL_CALENDAR_TOOLS + ALL_COMPANY_TOOLS + ALL_WEB_TOOLS + [search_memory_tool] + ALL_DRIVE_TOOLS
-    prompt = CHAT_SYSTEM_PROMPT.format(today=date.today().isoformat())
+    prompt = CHAT_SYSTEM_PROMPT.format(today=date.today().isoformat()) + UNTRUSTED_RULE
     return Agent("chat", prompt, tools, model=model)
 
 

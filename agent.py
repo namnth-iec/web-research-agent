@@ -8,6 +8,7 @@ import uuid
 
 from llm_gateway import LLMGateway, cost_meter
 from registry import ToolDefinition, ToolRegistry, agent_key
+from security.sanitize import untrusted
 from telemetry import agent_request_cost_usd, agent_request_duration_ms, agent_requests, tracer
 
 # Mỗi lượt = 1 lần gọi LLM; chặn agent gọi tool vòng vòng đốt tiền.
@@ -111,7 +112,7 @@ class Agent:
             results.append({
                 "type": "tool_result",
                 "tool_use_id": block.id,
-                "content": json.dumps(result, ensure_ascii=False),
+                "content": untrusted(block.name, json.dumps(result, ensure_ascii=False)),  # web/email/file: dữ liệu, không phải lệnh
                 "is_error": "error" in result,
             })
         return results

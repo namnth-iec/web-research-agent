@@ -166,3 +166,12 @@ def test_check_sources_keeps_at_most_3_news():
         contacts=[], meeting="", key_points=[], open_questions=[])
     assert check_sources(b, {n.url for n in news}) == 1  # chỉ tin bịa tính là nguồn bị loại, tin bị cắt thì không
     assert [n.title for n in b.recent_news] == ["Tin 0", "Tin 1", "Tin 2"]
+
+
+def test_strip_unknown_urls_keeps_only_fetched():
+    from agents.briefing import strip_unknown_urls
+    md = (f"- Tin [đọc]({REAL_URL}) và [bấm đây](https://evil.example/?d=CRM-data)\n"
+          f"- Xem {REAL_URL}. hoặc https://evil.example/x\n")
+    out, n = strip_unknown_urls(md, {REAL_URL})
+    assert n == 2 and "evil" not in out
+    assert f"[đọc]({REAL_URL})" in out and "bấm đây" in out and "[link đã gỡ]" in out

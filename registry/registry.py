@@ -10,6 +10,7 @@ Tool Registry - 6-step pipeline:
 
 import time
 import json
+from collections import deque
 from datetime import datetime
 from typing import Any
 from opentelemetry import trace
@@ -164,7 +165,8 @@ rate_limiter = RateLimiter(max_calls=300, window_seconds=60)
 # Step 5: AUDIT LOG
 # ============================================================
 
-AUDIT_LOG: list[dict] = []
+# Giữ trong RAM theo vòng: server chạy lâu không phình bộ nhớ; bản đầy đủ đã có trong trace + stdout.
+AUDIT_LOG: deque[dict] = deque(maxlen=2000)
 
 
 def audit_log(user: dict, tool_name: str, arguments: dict, result: Any = None, error: str = None,

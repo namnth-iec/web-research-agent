@@ -169,7 +169,7 @@ def require_token(x_approval_token: str | None = Header(None)):
 @app.get("/api/audit", dependencies=[Depends(require_token)])
 def get_audit():
     # Audit log dùng chung mọi session và chứa nội dung briefing (tham số send_email/save_to_kb)
-    return {"audit_log": registry_module.AUDIT_LOG}
+    return {"audit_log": list(registry_module.AUDIT_LOG)}
 
 
 class RunRequest(BaseModel):

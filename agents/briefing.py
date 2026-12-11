@@ -37,6 +37,25 @@ def check_sources(briefing: Briefing, fetched_urls: set[str]) -> int:
     return removed
 
 
+_MD_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)")
+
+
+def strip_unknown_urls(markdown: str, fetched_urls: set[str]) -> tuple[str, int]:
+    """Chỉ giữ URL thật đã lấy về. URL lạ (LLM bịa, hoặc email/web cài link mang dữ liệu kiểu
+    https://attacker/?d=...) bị gỡ: link markdown còn lại chữ, URL trần thành "[link đã gỡ]". Trả số URL đã gỡ."""
+    allowed = {_norm(u) for u in fetched_urls}
+    count = 0
+
+    def known(url: str) -> bool:
+        nonlocal count
+        ok = _norm(url) in allowed
+        count += not ok
+        return ok
+
+    markdown = _MD_LINK.sub(lambda m: m[0] if known(m[2]) else m[1], markdown)
+    return _URL.sub(lambda m: m[0] if known(m[0]) else "[link đã gỡ]", markdown), count
+
+
 def render_markdown(b: Briefing, lead: EmailLead, email: dict, domain: str) -> tuple[str, list[str]]:
     """Trả (markdown, danh sách URL nguồn đã đánh số)."""
     sources: list[str] = []

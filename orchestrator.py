@@ -15,7 +15,7 @@ from email.utils import formatdate
 from opentelemetry import trace
 
 from agents import pipeline_agents as A
-from agents.briefing import check_sources, render_markdown, urls_in
+from agents.briefing import check_sources, render_markdown, strip_unknown_urls, urls_in
 from config import PIPELINE_WORKERS
 from llm_gateway import LLMGateway, cost_meter
 from security.guard import scan_inputs
@@ -100,6 +100,8 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
         fetched_urls = urls_in(evidence)
         removed = check_sources(briefing, fetched_urls)
         markdown, sources = render_markdown(briefing, lead, email, domain)
+        markdown, stripped = strip_unknown_urls(markdown, fetched_urls)
+        removed += stripped
         markdown, redacted = sanitize_output(markdown)
         exported = A.call_tool("report", "export_report",
                                {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(company_key)}"}, run_id)
