@@ -184,8 +184,9 @@ function senderCard(a) {
     <dt>Tiêu đề</dt><dd>${esc(p.email_subject)}</dd>
     <dt>Nhu cầu</dt><dd>${esc(l.intent)}</dd>
     ${l.attachments_summary ? `<dt>File đính kèm</dt><dd>${esc(l.attachments_summary)}</dd>` : ''}</dl>
-    ${p.email_body != null ? `<details class="mail"><summary>Xem email gốc ▾</summary><pre>${esc(p.email_body)}</pre>
-      ${p.attachments?.length ? `<p class="muted small">Đính kèm: ${esc(p.attachments.join(', '))}</p>` : ''}</details>` : ''}</section>`;
+    ${p.email_body != null ? `<details class="mail"><summary class="btn">✉ Xem email gốc ▾</summary><pre>${esc(p.email_body)}</pre>
+      ${p.attachments?.length ? `<p class="muted small">Đính kèm: ${esc(p.attachments.join(', '))}</p>` : ''}</details>`
+      : '<p class="muted small">Briefing tạo trước khi hệ thống lưu email gốc, nên không xem lại được.</p>'}</section>`;
 }
 
 function meetingCard(p) {

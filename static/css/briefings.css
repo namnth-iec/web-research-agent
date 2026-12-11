@@ -70,7 +70,7 @@ dl.sender { display:grid; grid-template-columns:130px 1fr; gap:6px 16px; margin:
 dl.sender dt { color:var(--muted); }
 dl.sender dd { margin:0; min-width:0; overflow-wrap:anywhere; }
 details.mail { margin-top:14px; }
-details.mail summary { display:inline-block; cursor:pointer; border:1px solid var(--line); border-radius:10px; padding:6px 14px; font-size:14px; }
+details.mail summary { display:inline-flex; list-style:none; cursor:pointer; color:var(--accent); font-weight:600; }
 details.mail pre { white-space:pre-wrap; font-size:13px; color:var(--muted); background:var(--bg); border-radius:10px;
                    padding:12px; max-height:320px; overflow:auto; }
 mark.doubt { background:none; color:inherit; text-decoration:underline wavy var(--warn); text-underline-offset:4px; }
