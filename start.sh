@@ -160,6 +160,6 @@ echo ""
 # ── 6. Start the Agent server ─────────────────────────────────────────────
 section "6. Starting AI Agent server (port 9004)"
 
-info "Loading .env and starting server..."
-set -a && source .env && set +a
+info "Starting server..."
+# config.py tự load .env (python-dotenv); source bằng bash sẽ vỡ với giá trị có dấu cách như GMAIL_APP_PASSWORD
 exec $PYTHON server.py
