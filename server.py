@@ -39,8 +39,8 @@ from telemetry import agent_info, agent_requests, security_events
 # Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
 chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
 # shortcut: cả file nằm trong RAM khi nhận, đủ cho dùng cá nhân; nhiều người dùng hoặc nâng mức này thì ghi thẳng ra đĩa.
-# Đổi số này thì đổi cả câu báo lỗi ở upload() và MAX_FILE_MB trong static/js/chat.js.
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# Đổi số này thì đổi cả MAX_FILE_MB trong static/js/chat.js.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_CHAT_FILES = 3  # nội dung mọi file được gửi kèm mỗi câu hỏi
 run_limiter = RateLimiter(max_calls=RUN_RATE_PER_MIN, window_seconds=60)
 
@@ -196,7 +196,7 @@ async def upload(request: Request, x_session_id: str = Header(min_length=1, max_
     async for chunk in request.stream():  # đếm khi nhận: Content-Length có thể thiếu hoặc sai
         data += chunk
         if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "File lớn hơn 10 MB")
+            raise HTTPException(413, f"File lớn hơn {MAX_UPLOAD_BYTES // 1024 // 1024} MB")
 
     def store():
         files = app_db.chat_files(session_id)

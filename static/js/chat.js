@@ -66,7 +66,7 @@ loadModels();
 
 // Tệp đã chọn nhưng chưa gửi; chỉ tải lên server khi bấm gửi, nên bỏ tệp là xong, không cần xóa ở server
 let pendingFiles = [];
-const MAX_FILE_MB = 10;
+const MAX_FILE_MB = 50;
 
 function toggleAddMenu(open) {
     const menu = $('addMenu');

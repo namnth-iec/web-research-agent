@@ -9,6 +9,8 @@ os.environ["SECURITY_LLM_CLASSIFIER"] = "false"
 os.environ["DAILY_BUDGET_USD"] = "0"
 # Chi phí LLM giả và chat của test ghi vào DB tạm, không cộng vào ngân sách ngày của data/app.db thật.
 os.environ["APP_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "app.db")
+# eval/stress_test.py khớp mẫu *_test.py; pytest nạp nó là APP_DB_PATH bị đổi sang DB cố định.
+collect_ignore = ["eval"]
 
 
 def pytest_sessionfinish(session, exitstatus):

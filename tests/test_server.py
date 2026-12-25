@@ -100,7 +100,7 @@ def test_uploaded_file_reaches_only_its_own_chat(client, monkeypatch, no_rate_li
 
 def test_upload_reads_real_docx_and_reports_truncation(client, no_rate_limit):
     doc, buf = Document(), io.BytesIO()
-    doc.add_paragraph("Hồ sơ năng lực " * 2000)
+    doc.add_paragraph("Hồ sơ năng lực " * 5000)
     doc.save(buf)
     res = _upload(client, "ho_so.DOCX", buf.getvalue(), "docx")
     assert res.status_code == 200 and res.json()["truncated"] is True

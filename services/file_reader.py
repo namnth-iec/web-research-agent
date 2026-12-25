@@ -8,8 +8,8 @@ import zipfile
 from markitdown import MarkItDown
 from markitdown.converters import ZipConverter
 
-# shortcut: chỉ giữ 15.000 ký tự đầu, phần sau agent không thấy; cần đọc hết tài liệu dài thì chia đoạn và tìm đoạn liên quan (RAG).
-MAX_CHARS = 15000
+# shortcut: chỉ giữ 50.000 ký tự đầu (gửi lại ở mỗi câu hỏi nên tốn token), phần sau agent không thấy; cần đọc hết tài liệu dài thì chia đoạn và tìm đoạn liên quan (RAG).
+MAX_CHARS = 50_000
 UPLOAD_TYPES = (".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md")
 MAX_UNZIPPED_BYTES = 100 * 1024 * 1024
 

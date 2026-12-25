@@ -68,7 +68,7 @@ Mỗi sáng người dùng mở UI và thấy sẵn một bản briefing cho t�
 | `ToolDefinition` | `registry/models.py` | Mẫu khai báo tool: `tools/memory.py` |
 | Vòng lặp agent | `agent.py` `Agent.run` | Tham số hóa và sửa phần xử lý `stop_reason` (Phase 1) |
 | Telemetry | `telemetry.py` (counter/histogram), span trong `agent.py` và `registry.py` | Thêm label `agent` và metric cấp request (Phase 5) |
-| Đọc file sang Markdown | `services/file_reader.py` `read_file()` (MarkItDown, cắt ở 15k ký tự) | Dùng để parse file đính kèm email |
+| Đọc file sang Markdown | `services/file_reader.py` `read_file()` (MarkItDown, cắt ở 50k ký tự) | Dùng để parse file đính kèm email |
 | Khởi tạo Google client | `services/drive_service.py` `_get_service()` | Copy cho Calendar (đổi scope và `build("calendar","v3")`) |
 | Qdrant | `services/vectorstore.py` (`query_points` là API hiện hành) | Memory Agent + KB |
 | UI chat | `static/index.html` (gọi `/api/chat`, `/api/clear`, `/api/audit`) | Thêm tab Briefings/Approvals |
