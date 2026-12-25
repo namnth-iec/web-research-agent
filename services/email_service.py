@@ -13,19 +13,24 @@ from email.utils import parseaddr
 
 import mistletoe
 
-from config import GMAIL_ADDRESS, GMAIL_APP_PASSWORD, REPORTS_DIR
+from config import GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_MAILBOX, REPORTS_DIR
 from services.file_reader import read_file
 
 IMAP_HOST, SMTP_HOST = "imap.gmail.com", "smtp.gmail.com"
 MAX_BODY_CHARS = 6000
 
 
-def _imap() -> imaplib.IMAP4_SSL:
+def _imap(create: bool = False) -> imaplib.IMAP4_SSL:
     if not (GMAIL_ADDRESS and GMAIL_APP_PASSWORD):
         raise RuntimeError("Thiếu GMAIL_ADDRESS / GMAIL_APP_PASSWORD trong .env")
     conn = imaplib.IMAP4_SSL(IMAP_HOST)
     conn.login(GMAIL_ADDRESS, GMAIL_APP_PASSWORD)
-    conn.select("INBOX")
+    mailbox = f'"{GMAIL_MAILBOX}"'
+    if create:
+        conn.create(mailbox)  # đã có thì server trả NO, bỏ qua
+    if conn.select(mailbox)[0] != "OK":
+        conn.logout()
+        raise RuntimeError(f"Không mở được mailbox '{GMAIL_MAILBOX}'. Chạy scripts/seed_inbox.py để tạo label")
     return conn
 
 

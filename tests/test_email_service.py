@@ -68,3 +68,21 @@ def test_attachment_zip_bombs_are_rejected(inbox, monkeypatch):
         email_service.read_attachment("1", "bom.xlsx")
     with pytest.raises(Exception):  # zip lồng nhau: lớp ngoài nhỏ, nhưng không bộ đọc nào được mở tiếp lớp trong
         email_service.read_attachment("1", "long.zip")
+
+
+def test_missing_mailbox_is_an_error_not_the_inbox(monkeypatch):
+    opened = []
+
+    class FakeImap:
+        def __init__(self, host): pass
+        def login(self, *a): pass
+        def logout(self): pass
+        def select(self, mailbox): return opened.append(mailbox) or ("NO", [b""])
+
+    monkeypatch.setattr(email_service, "GMAIL_ADDRESS", "a@b.vn")
+    monkeypatch.setattr(email_service, "GMAIL_APP_PASSWORD", "x")
+    monkeypatch.setattr(email_service, "GMAIL_MAILBOX", "web-research")
+    monkeypatch.setattr(email_service.imaplib, "IMAP4_SSL", FakeImap)
+    with pytest.raises(RuntimeError, match="web-research"):
+        email_service._imap()
+    assert opened == ['"web-research"']

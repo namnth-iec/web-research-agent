@@ -35,7 +35,7 @@ Mỗi sáng người dùng mở UI và thấy sẵn một bản briefing cho t�
 
 ## Việc user cần chuẩn bị (blocker cho Phase 2)
 
-- [x] Gmail + App Password (02/12: IMAP đăng nhập/đọc OK). Đang dùng **Gmail cá nhân**: "Đọc hộp thư" xử lý mọi email chưa đọc 24h qua
+- [x] Gmail + App Password (02/12: IMAP đăng nhập/đọc OK). Đang dùng **Gmail cá nhân**: "Đọc hộp thư" xử lý email chưa đọc 24h qua trong label `GMAIL_MAILBOX` (mặc định `web-research`, không phải INBOX)
 - [x] Tavily API key
 - [x] `credentials.json` + calendar test "Lịch họp khách hàng" (service account chỉ có quyền **đọc**; event test tạo bằng tay)
 - [ ] Môi trường Python **3.11 hoặc 3.12** (conda `agent-class-agentops` như `start.ps1` gợi ý). Python 3.14 trên PATH chưa cài `opentelemetry-sdk`/exporter/instrumentation
