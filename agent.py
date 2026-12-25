@@ -40,6 +40,7 @@ class Agent:
         self.api_key = agent_key(name)  # tool nào được gọi do scope của tên agent quyết định (registry.AGENTS)
         self.gateway = gateway or LLMGateway()
         self.conversation_history: list[dict] = []
+        self.on_text = None  # callable(str): nhận chữ của lượt LLM đang chạy, chưa qua sanitize_output
         self.last_run_id: str | None = None
         self.registry = ToolRegistry(tools)
 
@@ -73,6 +74,8 @@ class Agent:
                 params["output_format"] = self.output_format
             if self.effort:
                 params["output_config"] = {"effort": self.effort}
+            if self.on_text:
+                params["on_text"] = self.on_text
             response = self.gateway.create(agent=self.name, model=self.model, **params)
             self.last_model = response.model
             stop = response.stop_reason
