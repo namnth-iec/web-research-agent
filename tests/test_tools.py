@@ -1,6 +1,7 @@
 """Tool Phase 2 không cần key/mạng: scope, SSRF, company DB, xuất báo cáo, chặn đính kèm."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -96,9 +97,19 @@ def test_search_results_are_trimmed(monkeypatch):
     class FakeTavily:
         def search(self, query, **kw):
             calls.append(kw["max_results"])
-            return {"results": [{"title": "T", "url": "https://x.vn", "content": "a" * 2000}]}
+            return {"results": [{"title": "T", "url": "https://x.vn", "content": "a" * 2000}], "usage": {"credits": 1}}
 
+        def extract(self, **kw):
+            return {"results": [], "usage": None}
+
+    metrics = []
+    for name in ("tavily_credits", "tavily_empty"):
+        monkeypatch.setattr(search_service, name, SimpleNamespace(add=lambda n, attrs, name=name: metrics.append((name, n, attrs["tool"]))))
+    monkeypatch.setattr(search_service, "check_public_url", lambda url: url)
     monkeypatch.setattr(search_service, "_get_client", lambda: FakeTavily())
     out = search_service.web_search("x", max_results=10)
     assert calls == [search_service.MAX_RESULTS]
     assert len(out["results"][0]["content"]) == search_service.MAX_SNIPPET_CHARS
+    with pytest.raises(RuntimeError):
+        search_service.fetch_url("https://x.vn")
+    assert metrics == [("tavily_credits", 1, "web_search"), ("tavily_credits", 0, "fetch_url"), ("tavily_empty", 1, "fetch_url")]

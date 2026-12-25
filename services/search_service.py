@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from tavily import TavilyClient
 
 from config import TAVILY_API_KEY
+from telemetry import tavily_credits, tavily_empty
 
 # Kết quả tool được gửi lại ở mọi lượt sau của agent: cắt ngắn để giảm token input
 MAX_EXTRACT_CHARS = 3000
@@ -24,6 +25,15 @@ def _get_client() -> TavilyClient:
     return _client
 
 
+def _results(tool: str, resp: dict) -> list[dict]:
+    """Kết quả của một lượt gọi (cần include_usage=True), kèm ghi metric credit và lượt rỗng."""
+    tavily_credits.add((resp.get("usage") or {}).get("credits") or 0, {"tool": tool})
+    results = resp.get("results", [])
+    if not results:
+        tavily_empty.add(1, {"tool": tool})
+    return results
+
+
 def _slim(results: list[dict]) -> list[dict]:
     return [
         {k: (r[k][:MAX_SNIPPET_CHARS] if k == "content" else r[k])
@@ -33,14 +43,16 @@ def _slim(results: list[dict]) -> list[dict]:
 
 
 def web_search(query: str, max_results: int = 5) -> dict:
-    resp = _get_client().search(query, topic="general", max_results=max(1, min(max_results, MAX_RESULTS)))
-    return {"query": query, "results": _slim(resp.get("results", []))}
+    resp = _get_client().search(query, topic="general", max_results=max(1, min(max_results, MAX_RESULTS)),
+                                include_usage=True)
+    return {"query": query, "results": _slim(_results("web_search", resp))}
 
 
 def news_search(query: str, max_results: int = 5) -> dict:
     """Tin trong 30 ngày gần nhất (spec chấm độ mới ≤ 30 ngày)."""
-    resp = _get_client().search(query, topic="news", time_range="month", max_results=max(1, min(max_results, MAX_RESULTS)))
-    return {"query": query, "results": _slim(resp.get("results", []))}
+    resp = _get_client().search(query, topic="news", time_range="month", max_results=max(1, min(max_results, MAX_RESULTS)),
+                                include_usage=True)
+    return {"query": query, "results": _slim(_results("news_search", resp))}
 
 
 def check_public_url(url: str) -> str:
@@ -61,8 +73,8 @@ def check_public_url(url: str) -> str:
 
 def fetch_url(url: str) -> dict:
     check_public_url(url)
-    resp = _get_client().extract(urls=[url], format="markdown")
-    results = resp.get("results", [])
+    resp = _get_client().extract(urls=[url], format="markdown", include_usage=True)
+    results = _results("fetch_url", resp)
     if not results:
         failed = resp.get("failed_results", [])
         raise RuntimeError(f"Không đọc được trang: {failed[0].get('error') if failed else url}")
