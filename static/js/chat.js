@@ -475,8 +475,9 @@ function runChatAction(act) {
     CHAT_ACTIONS[act](menuChat);
 }
 
-chatMenu.addEventListener('toggle', (e) => {
-    if (e.newState === 'closed') $('historyList').querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+// beforetoggle chạy ngay; toggle bị gộp khi chuyển thẳng từ dòng này sang dòng khác
+chatMenu.addEventListener('beforetoggle', () => {
+    $('historyList').querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
 });
 chatMenu.addEventListener('click', (e) => {
     const act = e.target.closest('button')?.dataset.act;
