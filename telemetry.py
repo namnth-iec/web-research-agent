@@ -127,6 +127,14 @@ tool_latency_ms = meter.create_histogram(
     "tool.latency", unit="ms", description="Tool execution latency"
 )
 
+# Tavily (số lượt, lỗi, thời gian đã có ở tool.* theo tên tool)
+tavily_credits = meter.create_counter(
+    "tavily.credits", description="Credit Tavily đã dùng theo tool, do API trả về"
+)
+tavily_empty = meter.create_counter(
+    "tavily.empty", description="Lượt gọi Tavily không trả kết quả nào"
+)
+
 # ── Convenience helpers ───────────────────────────────────────────────────────
 
 def shutdown():
