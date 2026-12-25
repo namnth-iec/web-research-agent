@@ -13,3 +13,19 @@ else {
 }
 // Chat và briefing dùng chung một token, nhập ở trang Briefings
 const savedToken = () => { try { return localStorage.getItem('approvalToken') || ''; } catch (e) { return ''; } };
+// Hộp thoại xác nhận (trang cần có <dialog id="ask">): trả null khi huỷ (Esc, nút Huỷ), còn lại trả nội dung ô nhập ('' nếu không có ô nhập)
+function ask({ title, text = '', input = null, ok, danger = false }) {
+  const d = $('ask');
+  $('askTitle').textContent = title;
+  $('askText').textContent = text;
+  $('askText').hidden = !text;
+  $('askInput').hidden = input === null;
+  $('askInput').value = input ?? '';
+  $('askOk').textContent = ok;
+  $('askOk').className = danger ? 'danger' : 'primary';
+  d.returnValue = '';
+  d.showModal();
+  (input === null ? $('askOk') : $('askInput')).focus();
+  return new Promise((resolve) => d.addEventListener('close',
+    () => resolve(d.returnValue === 'ok' ? $('askInput').value.trim() : null), { once: true }));
+}

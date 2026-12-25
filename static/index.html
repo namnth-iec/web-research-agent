@@ -46,7 +46,6 @@
     <a id="qdrant" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Qdrant ↗</span></a>
   </nav>
   <input type="search" id="chatSearch" placeholder="Tìm theo tiêu đề" aria-label="Tìm theo tiêu đề" oninput="renderHistory()" hidden>
-  <h2 class="side-title">Tất cả</h2>
   <div class="history-list" id="historyList"></div>
   <div class="theme-switch"></div>
 </aside>
@@ -114,6 +113,22 @@
   </div>
   <div class="panel-body" id="auditBody">Đang tải…</div>
 </aside>
+
+<div class="chat-menu" id="chatMenu" popover role="menu" aria-label="Thao tác với cuộc trò chuyện">
+  <button type="button" role="menuitem" data-act="pin"><span id="pinLabel"></span><kbd>P</kbd></button>
+  <button type="button" role="menuitem" data-act="rename">Đổi tên<kbd>R</kbd></button>
+  <hr>
+  <button type="button" role="menuitem" data-act="delete" class="bad">Xóa<kbd>Backspace</kbd></button>
+</div>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <form method="dialog">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <input id="askInput" maxlength="80" autocomplete="off" aria-label="Tên cuộc trò chuyện">
+    <div class="row"><button type="button" onclick="$('ask').close()">Huỷ</button><button id="askOk" value="ok"></button></div>
+  </form>
+</dialog>
 
 <script src="/static/js/common.js"></script>
 <script src="/static/js/greetings.js"></script>
