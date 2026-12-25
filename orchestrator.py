@@ -6,6 +6,7 @@ Email → lọc khách mới → (Web Research ‖ Company Info ‖ Calendar) �
 
 import contextvars
 import json
+import logging
 import re
 import time
 import uuid
@@ -15,7 +16,7 @@ from email.utils import formatdate
 from opentelemetry import trace
 
 from agents import pipeline_agents as A
-from agents.briefing import check_sources, render_markdown, urls_in
+from agents.briefing import check_sources, render_markdown, strip_unknown_urls, urls_in
 from config import PIPELINE_WORKERS
 from llm_gateway import LLMGateway, cost_meter
 from security.guard import scan_inputs
@@ -26,6 +27,7 @@ from telemetry import approval_counter, pipeline_cost_usd, pipeline_duration_ms,
 
 SAMPLE_EMAILS = "data/sample_emails.json"
 FREE_MAIL = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "proton.me"}
+
 
 def submit(pool: ThreadPoolExecutor, fn, *args):
     """Chạy fn trong thread nhưng giữ OTel context để span con nằm dưới span cha."""
@@ -56,7 +58,8 @@ def load_sample_emails(cases: list[str] | None = None) -> list[dict]:
 
 
 def _fetch_inbox(run_id: str) -> list[dict]:
-    result = A.call_tool("email", "fetch_new_emails", {"since_days": 1}, run_id)
+    # 7 ngày: máy tắt vài hôm hoặc email lỗi hôm trước vẫn được xử lý; claim_email chặn chạy trùng.
+    result = A.call_tool("email", "fetch_new_emails", {"since_days": 7}, run_id)
     if "error" in result:
         raise RuntimeError(f"Không đọc được hộp thư: {result['error']}")
     emails = result["result"]["emails"]
@@ -82,7 +85,8 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             return {"status": "skipped", "reason": f"Không phải lead: {lead.skip_reason}"}
 
         domain = "" if email["from_domain"] in FREE_MAIL else email["from_domain"]
-        company_key = domain or _slug(lead.company_name)  # khóa memory/KB của công ty, approvals dùng lại khi duyệt
+        # Khóa memory/KB, approvals dùng lại khi duyệt. Hộp thư miễn phí: theo địa chỉ, vì tên công ty có thể trống hoặc trùng.
+        company_key = domain or email["from_email"].lower()
         crm = A.call_tool("company_info", "query_company", {"domain_or_name": domain or lead.company_name}, run_id)
         crm = crm.get("result", {"found": False})
         if crm.get("found") and crm["company"]["status"] == "customer":
@@ -100,27 +104,36 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
         fetched_urls = urls_in(evidence)
         removed = check_sources(briefing, fetched_urls)
         markdown, sources = render_markdown(briefing, lead, email, domain)
+        markdown, stripped = strip_unknown_urls(markdown, fetched_urls)
+        removed += stripped
         markdown, redacted = sanitize_output(markdown)
         exported = A.call_tool("report", "export_report",
                                {"markdown": markdown, "name": f"{run_id[:8]}_{_slug(company_key)}"}, run_id)
 
-        flags, injected = scan_inputs(email, evidence, lead.suspicious_instructions)
-        flags += [f"Đã che secret / gỡ ảnh markdown trong briefing: {r}" for r in redacted]
+        # Cờ do code phát hiện, mức độ do code gán (cùng thang block/check/note với Approval Agent)
+        security, injected = scan_inputs(email, evidence, lead.suspicious_instructions)
+        flags = [{"severity": "block" if injected else "check", "text": f} for f in security]
+        flags += [{"severity": "note", "text": f"Đã che secret / gỡ ảnh markdown trong briefing: {r}"} for r in redacted]
         if not domain:
-            flags.append("Email từ hộp thư miễn phí: không xác minh được công ty qua domain, thông tin web có thể "
-                         "là công ty khác trùng tên")
+            flags.append({"severity": "check", "text": "Email từ hộp thư miễn phí: không xác minh được công ty qua "
+                                                       "domain, thông tin web có thể là công ty khác trùng tên"})
         if removed:
-            flags.append(f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật")
+            flags.append({"severity": "note", "text": f"Đã loại {removed} nguồn không có trong kết quả tìm kiếm thật"})
         if "error" in exported:
-            flags.append(f"Xuất file lỗi: {exported['error'][:150]}")
-        review = A.approval_agent(markdown, flags, injected, gateway)
+            flags.append({"severity": "note", "text": f"Xuất file lỗi: {exported['error'][:150]}"})
+        review = A.approval_agent(markdown, [f["text"] for f in flags], injected, gateway)
 
         approval_id = app_db.create_approval(run_id, briefing.company_name, company_key, {
             "message_id": email["message_id"],
             "case": email.get("case"),
             "email_subject": email["subject"],
             "from_email": email["from_email"],
+            "free_mail": not domain,
+            "email_body": email["body"],
+            "attachments": email["attachments"],
             "lead": lead.model_dump(),
+            "crm_status": company.status,
+            "meeting": meeting.model_dump(),
             "briefing": briefing.model_dump(),
             "markdown": markdown,
             "files": exported.get("result", {}).get("files", {}),
@@ -128,6 +141,7 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             "fetched_url_count": len(fetched_urls),
             "removed_sources": removed,
             "flags": flags,
+            "injected": injected,
             "review": review.model_dump(),
             "web_notes": web.notes,
         })
@@ -164,13 +178,16 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
                     out = process_email(email, run_id, gateway)
                     if not force:
                         app_db.finish_email(email["message_id"], out["status"], out.get("reason", ""))
-                    if from_inbox and email.get("uid"):
-                        mark_processed(email["uid"])
                 except Exception as e:  # một email lỗi không làm hỏng cả run
                     trace.get_current_span().record_exception(e)
                     if not force:
                         app_db.release_email(email["message_id"])
                     out = {"status": "error", "reason": f"{type(e).__name__}: {str(e)[:300]}"}
+                if from_inbox and out["status"] != "error":
+                    try:
+                        mark_processed(email["uid"])
+                    except Exception as e:  # đã xử lý xong: không nhả email ra, nếu không lần sau tạo briefing trùng
+                        logging.getLogger(__name__).warning("Không đánh dấu đã đọc được email %s: %s", email["uid"], e)
                 return {"message_id": email["message_id"], "from": email["from_email"], **out}
 
             with ThreadPoolExecutor(max_workers=PIPELINE_WORKERS) as pool:

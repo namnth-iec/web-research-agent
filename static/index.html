@@ -1,409 +1,122 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Agent - Assignment 1</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-            background: #0f172a;
-            color: #e2e8f0;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
-
-        /* Header */
-        .header {
-            background: #1e293b;
-            border-bottom: 1px solid #334155;
-            padding: 16px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        .header h1 {
-            font-size: 18px;
-            font-weight: 600;
-            color: #f1f5f9;
-        }
-        .header .subtitle {
-            font-size: 12px;
-            color: #94a3b8;
-            margin-top: 2px;
-        }
-        .header-actions {
-            display: flex;
-            gap: 8px;
-        }
-        .btn {
-            padding: 6px 14px;
-            border-radius: 6px;
-            border: 1px solid #475569;
-            background: #334155;
-            color: #cbd5e1;
-            font-size: 13px;
-            cursor: pointer;
-            transition: all 0.15s;
-        }
-        .btn:hover { background: #475569; color: #f1f5f9; }
-        .btn-danger { border-color: #ef4444; color: #fca5a5; }
-        .btn-danger:hover { background: #dc2626; color: #fff; }
-
-        /* Chat area */
-        .chat-container {
-            flex: 1;
-            overflow-y: auto;
-            padding: 24px;
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
-
-        .message {
-            max-width: 80%;
-            padding: 12px 16px;
-            border-radius: 12px;
-            line-height: 1.6;
-            font-size: 14px;
-            white-space: pre-wrap;
-            word-break: break-word;
-        }
-        .message.user {
-            align-self: flex-end;
-            background: #3b82f6;
-            color: #fff;
-            border-bottom-right-radius: 4px;
-        }
-        .message.assistant {
-            align-self: flex-start;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-bottom-left-radius: 4px;
-        }
-
-        .message .tools-badge {
-            display: inline-flex;
-            gap: 4px;
-            flex-wrap: wrap;
-            margin-top: 8px;
-        }
-        .tool-tag {
-            font-size: 11px;
-            padding: 2px 8px;
-            background: #065f46;
-            color: #6ee7b7;
-            border-radius: 10px;
-            font-family: monospace;
-        }
-
-        /* Typing indicator */
-        .typing {
-            align-self: flex-start;
-            padding: 12px 16px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 12px;
-            border-bottom-left-radius: 4px;
-            display: none;
-        }
-        .typing.active { display: flex; gap: 4px; align-items: center; }
-        .typing span {
-            width: 8px; height: 8px;
-            background: #64748b;
-            border-radius: 50%;
-            animation: bounce 1.4s infinite ease-in-out;
-        }
-        .typing span:nth-child(2) { animation-delay: 0.2s; }
-        .typing span:nth-child(3) { animation-delay: 0.4s; }
-        @keyframes bounce {
-            0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
-            40% { transform: scale(1); opacity: 1; }
-        }
-
-        /* Input area */
-        .input-area {
-            background: #1e293b;
-            border-top: 1px solid #334155;
-            padding: 16px 24px;
-            display: flex;
-            gap: 12px;
-        }
-        .input-area textarea {
-            flex: 1;
-            padding: 10px 14px;
-            border-radius: 10px;
-            border: 1px solid #475569;
-            background: #0f172a;
-            color: #e2e8f0;
-            font-size: 14px;
-            font-family: inherit;
-            resize: none;
-            outline: none;
-            min-height: 44px;
-            max-height: 120px;
-        }
-        .input-area textarea:focus { border-color: #3b82f6; }
-        .input-area textarea::placeholder { color: #64748b; }
-
-        .send-btn {
-            padding: 10px 20px;
-            background: #3b82f6;
-            color: #fff;
-            border: none;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.15s;
-            align-self: flex-end;
-        }
-        .send-btn:hover { background: #2563eb; }
-        .send-btn:disabled { background: #475569; cursor: not-allowed; }
-
-        /* Audit panel */
-        .audit-panel {
-            display: none;
-            position: fixed;
-            right: 0; top: 0; bottom: 0;
-            width: 420px;
-            background: #1e293b;
-            border-left: 1px solid #334155;
-            z-index: 100;
-            flex-direction: column;
-        }
-        .audit-panel.open { display: flex; }
-        .audit-panel .panel-header {
-            padding: 16px;
-            border-bottom: 1px solid #334155;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .audit-panel .panel-header h2 { font-size: 16px; }
-        .audit-panel .panel-body {
-            flex: 1;
-            overflow-y: auto;
-            padding: 12px;
-            font-family: monospace;
-            font-size: 12px;
-            color: #94a3b8;
-        }
-        .audit-entry {
-            padding: 8px;
-            border-bottom: 1px solid #334155;
-            margin-bottom: 4px;
-        }
-        .audit-entry .status-ok { color: #4ade80; }
-        .audit-entry .status-fail { color: #f87171; }
-
-        /* Welcome */
-        .welcome {
-            text-align: center;
-            color: #64748b;
-            margin: auto;
-            padding: 40px;
-        }
-        .welcome h2 { color: #94a3b8; margin-bottom: 12px; font-size: 20px; }
-        .welcome p { font-size: 14px; line-height: 1.8; }
-        .welcome .caps { display: flex; gap: 12px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
-        .welcome .cap {
-            padding: 8px 16px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            font-size: 13px;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Web Research Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="/static/js/theme.js"></script>
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/chat.css">
 </head>
-<body>
+<body class="empty">
 
-<!-- Header -->
-<div class="header">
-    <div>
-        <h1>AI Agent - Assignment 1</h1>
-        <div class="subtitle">Google Drive | Code Sandbox | RAG Memory | Tool Registry 6-step</div>
-    </div>
-    <div class="header-actions">
-        <button class="btn" onclick="toggleAudit()">Audit Log</button>
-        <button class="btn btn-danger" onclick="clearChat()">Clear</button>
-    </div>
+<header>
+  <button class="icon-btn" id="historyBtn" onclick="toggleHistory()" aria-label="Mở thanh bên" title="Mở thanh bên" aria-expanded="false" aria-controls="historyPanel">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+  </button>
+  <div class="brand">
+    Web Research Agent
+  </div>
+  <button class="icon-btn header-new" onclick="newChat()" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/><path d="M18.5 3.5a2 2 0 0 1 2.8 2.8L13 14.5 9 15.5l1-4z"/></svg>
+  </button>
+</header>
+
+<aside class="history-panel" id="historyPanel" aria-label="Thanh bên">
+  <div class="side-top">
+  <div class="brand">
+    Web Research Agent
+  </div>
+    <button class="icon-btn" id="searchBtn" onclick="toggleSearch()" aria-label="Tìm cuộc trò chuyện" title="Tìm cuộc trò chuyện" aria-expanded="false" aria-controls="chatSearch">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    </button>
+    <button class="icon-btn" id="closeSideBtn" onclick="toggleHistory()" aria-label="Đóng thanh bên" title="Đóng thanh bên">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+    </button>
+  </div>
+  <nav class="side-nav" aria-label="Điều hướng">
+    <button type="button" class="new-chat" onclick="newChat()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/><path d="M18.5 3.5a2 2 0 0 1 2.8 2.8L13 14.5 9 15.5l1-4z"/></svg><span>Cuộc trò chuyện mới</span><kbd>Ctrl+Shift+O</kbd></button>
+    <a href="/briefings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>Briefings</span></a>
+    <button type="button" onclick="toggleAudit()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Nhật ký tool</span></button>
+    <a id="agentops" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>AgentOps ↗</span></a>
+    <a id="qdrant" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Qdrant ↗</span></a>
+  </nav>
+  <input type="search" id="chatSearch" placeholder="Tìm theo tiêu đề" aria-label="Tìm theo tiêu đề" oninput="renderHistory()" hidden>
+  <h2 class="side-title">Tất cả</h2>
+  <div class="history-list" id="historyList"></div>
+  <div class="theme-switch"></div>
+</aside>
+
+<div class="chat" id="chat">
+  <div class="welcome">
+    <h1 id="greeting">Any thoughts?</h1>
+  </div>
+  <div class="thread" id="thread" aria-live="polite"></div>
 </div>
 
-<!-- Chat -->
-<div class="chat-container" id="chatContainer">
-    <div class="welcome" id="welcome">
-        <h2>AI Agent</h2>
-        <p>Agent with 6-step Tool Registry pipeline</p>
-        <div class="caps">
-            <div class="cap">Google Drive</div>
-            <div class="cap">Code Sandbox</div>
-            <div class="cap">RAG Memory</div>
+<div class="composer">
+  <div class="composer-box">
+    <div class="files" id="files" hidden></div>
+    <div class="composer-row">
+      <div class="add-picker">
+        <button type="button" class="add-btn" id="addBtn" aria-label="Thêm tệp" aria-haspopup="menu" aria-expanded="false" onclick="toggleAddMenu()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div class="add-menu" id="addMenu" role="menu" hidden>
+          <button type="button" role="menuitem" onclick="toggleAddMenu(false); $('fileInput').click()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>
+            Tải tệp lên
+          </button>
         </div>
-    </div>
-</div>
-
-<!-- Typing indicator -->
-<div class="typing" id="typing">
-    <span></span><span></span><span></span>
-</div>
-
-<!-- Input -->
-<div class="input-area">
-    <textarea id="input" placeholder="Type a message..." rows="1" maxlength="4000"
-        onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage()}"
+        <input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md">
+      </div>
+      <textarea id="input" rows="1" maxlength="4000" placeholder="Hỏi Web Research Agent" aria-label="Tin nhắn cho agent"
+        onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();sendMessage()}"
         oninput="autoResize(this)"></textarea>
-    <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
-</div>
-
-<!-- Audit Panel -->
-<div class="audit-panel" id="auditPanel">
-    <div class="panel-header">
-        <h2>Audit Log</h2>
-        <button class="btn" onclick="toggleAudit()">Close</button>
+      <div class="model-picker" id="modelPicker" hidden>
+        <button type="button" class="model-btn" id="modelBtn" aria-haspopup="listbox" aria-expanded="false"
+          onclick="toggleModelMenu()"><span id="modelLabel">Tự động</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="model-menu" id="modelMenu" role="listbox" aria-label="Chọn model" hidden></div>
+      </div>
+      <button class="send-btn" id="sendBtn" onclick="sendMessage()" aria-label="Gửi">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
     </div>
-    <div class="panel-body" id="auditBody">Loading...</div>
+    <div class="file-error" id="fileError" role="alert" hidden></div>
+  </div>
+  <div class="suggest">
+    <button type="button" data-prompt="Tuần này tôi có những buổi họp nào với khách?">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>
+      <span class="what">Xem các buổi họp tuần này</span><span class="src">lịch</span>
+    </button>
+    <button type="button" data-prompt="Tìm hiểu nhanh công ty ">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      <span class="what">Nghiên cứu một công ty trước buổi họp</span><span class="src">web, CRM</span>
+    </button>
+    <button type="button" data-prompt="Trong Drive có tài liệu nào về ">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+      <span class="what">Tìm và tóm tắt tài liệu trong Drive</span><span class="src">Drive</span>
+    </button>
+  </div>
+  <div class="note">Agent có thể sai. Kiểm tra nguồn trước khi gửi cho khách.</div>
 </div>
 
-<script>
-const SESSION_ID = 'session-' + Date.now();
-const API = '';
-// Tham số tool do LLM viết từ dữ liệu người ngoài: luôn escape trước khi đưa vào innerHTML
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+<aside class="audit-panel" id="auditPanel" hidden aria-label="Nhật ký tool">
+  <div class="panel-header">
+    <h2>Nhật ký tool</h2>
+    <button class="icon-btn" onclick="toggleAudit()" aria-label="Đóng">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="panel-body" id="auditBody">Đang tải…</div>
+</aside>
 
-function autoResize(el) {
-    el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-}
-
-function addMessage(text, role, toolsUsed = []) {
-    document.getElementById('welcome')?.remove();
-
-    const container = document.getElementById('chatContainer');
-    const div = document.createElement('div');
-    div.className = 'message ' + role;
-    div.textContent = text;
-
-    if (toolsUsed.length > 0) {
-        const badge = document.createElement('div');
-        badge.className = 'tools-badge';
-        toolsUsed.forEach(t => {
-            const tag = document.createElement('span');
-            tag.className = 'tool-tag';
-            tag.textContent = t;
-            badge.appendChild(tag);
-        });
-        div.appendChild(badge);
-    }
-
-    container.appendChild(div);
-    container.scrollTop = container.scrollHeight;
-}
-
-function setTyping(active) {
-    const el = document.getElementById('typing');
-    const container = document.getElementById('chatContainer');
-    if (active) {
-        el.classList.add('active');
-        container.appendChild(el);
-        container.scrollTop = container.scrollHeight;
-    } else {
-        el.classList.remove('active');
-    }
-}
-
-async function sendMessage() {
-    const input = document.getElementById('input');
-    const btn = document.getElementById('sendBtn');
-    const message = input.value.trim();
-    if (!message) return;
-
-    addMessage(message, 'user');
-    input.value = '';
-    input.style.height = 'auto';
-    btn.disabled = true;
-    setTyping(true);
-
-    try {
-        const res = await fetch(API + '/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID, message })
-        });
-        const data = await res.json();
-        addMessage(data.response, 'assistant', data.tools_used);
-    } catch (err) {
-        addMessage('Error: ' + err.message, 'assistant');
-    } finally {
-        setTyping(false);
-        btn.disabled = false;
-        input.focus();
-    }
-}
-
-async function clearChat() {
-    try {
-        await fetch(API + '/api/clear', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID })
-        });
-    } catch(e) {}
-
-    const container = document.getElementById('chatContainer');
-    container.innerHTML = `
-        <div class="welcome" id="welcome">
-            <h2>AI Agent</h2>
-            <p>Agent with 6-step Tool Registry pipeline</p>
-            <div class="caps">
-                <div class="cap">Google Drive</div>
-                <div class="cap">Code Sandbox</div>
-                <div class="cap">RAG Memory</div>
-            </div>
-        </div>`;
-}
-
-async function toggleAudit() {
-    const panel = document.getElementById('auditPanel');
-    panel.classList.toggle('open');
-
-    if (panel.classList.contains('open')) {
-        try {
-            // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
-            let token = '';
-            try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
-            const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID, { headers: { 'X-Approval-Token': token } });
-            const body = document.getElementById('auditBody');
-            if (!res.ok) {
-                body.textContent = 'Cần approval token: nhập token ở trang /briefings rồi mở lại.';
-                return;
-            }
-            const data = await res.json();
-
-            if (data.audit_log.length === 0) {
-                body.textContent = 'No audit logs yet.';
-                return;
-            }
-
-            body.innerHTML = data.audit_log.map(entry => `
-                <div class="audit-entry">
-                    <div><strong>${esc(entry.tool)}</strong>
-                        <span class="${entry.status === 'success' ? 'status-ok' : 'status-fail'}">
-                            [${esc(entry.status)}]
-                        </span>
-                    </div>
-                    <div>User: ${esc(entry.user_id)} (${esc(entry.role)}) | ${esc(entry.timestamp.split('T')[1]?.split('.')[0] || '')}</div>
-                    <div>Args: ${esc(JSON.stringify(entry.arguments).substring(0, 100))}</div>
-                </div>
-            `).join('');
-        } catch(e) {
-            document.getElementById('auditBody').textContent = 'Error loading audit log.';
-        }
-    }
-}
-</script>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/greetings.js"></script>
+<script src="/static/js/chat.js"></script>
 </body>
 </html>

@@ -57,4 +57,4 @@ def test_scope_isolates_companies(llm):
     memory_bank.remember("samsung.com", "x", "approval:1")
     memory_bank.remember("vinamilk.com.vn", "y", "approval:2")
     assert facts("samsung.com") == ["Samsung VN có nhà máy ở Bắc Ninh"]
-    assert [m["text"] for m in memory_bank.recall("vinamilk.com.vn", query="xuất khẩu")] == ["Vinamilk xuất khẩu sang 60 nước"]
+    assert facts("vinamilk.com.vn") == ["Vinamilk xuất khẩu sang 60 nước"]

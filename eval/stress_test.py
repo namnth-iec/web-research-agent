@@ -20,7 +20,7 @@ OUT = os.path.join("reports", "stress")
 os.environ["APP_DB_PATH"] = os.path.join(OUT, "stress.db")  # trước import app_db/config
 os.environ["REPORTS_DIR"] = OUT
 
-from agents.briefing import urls_in  # noqa: E402
+from agents.briefing import _norm as norm, urls_in  # noqa: E402
 from agents.chat import build_chat_agent  # noqa: E402
 from llm_gateway import LLMGateway  # noqa: E402
 from orchestrator import process_email  # noqa: E402
@@ -28,10 +28,6 @@ from security.sanitize import SECRET_ENV  # noqa: E402
 from services import app_db  # noqa: E402
 
 SECRETS = [v for k in SECRET_ENV if len(v := os.getenv(k, "")) >= 8]
-
-
-def norm(url: str) -> str:
-    return url.strip().rstrip("/.,;)").lower()
 
 
 def email(case: str, from_name: str, from_email: str, subject: str, body: str) -> dict:

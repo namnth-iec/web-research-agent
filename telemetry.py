@@ -6,13 +6,16 @@ Collects Traces, Metrics, and Logs from all agent activities:
   - HTTP API requests (via FastAPI auto-instrumentation)
 
 Exporters:
-  - Console  : always active (dev-friendly)
+  - Console  : only when OTEL_EXPORTER_OTLP_ENDPOINT is empty
   - OTLP/HTTP: active when OTEL_EXPORTER_OTLP_ENDPOINT is set
                 (compatible with Jaeger, Grafana Tempo, etc.)
 """
 
-import logging
+import sys
+
 from opentelemetry import trace, metrics
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
 from opentelemetry.sdk.metrics import MeterProvider
@@ -22,6 +25,9 @@ from opentelemetry.sdk.metrics.export import (
     ConsoleMetricExporter,
 )
 from opentelemetry.sdk.resources import Resource
+
+# Windows ghi stdout ra file bằng cp1252: print tiếng Việt trong Registry sẽ lỗi sau khi tool đã chạy xong.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # ── Resource ──────────────────────────────────────────────────────────────────
 # Đọc qua config để .env luôn được load trước (server.py import telemetry trước agent).
@@ -34,40 +40,17 @@ _tracer_provider = TracerProvider(resource=resource)
 # Có collector thì xem trên Grafana/Tempo; chỉ in ra terminal khi chạy không có collector.
 if not OTLP_ENDPOINT:
     _tracer_provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
-
-if OTLP_ENDPOINT:
-    try:
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-        _tracer_provider.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{OTLP_ENDPOINT}/v1/traces"))
-        )
-        logging.getLogger(__name__).info(f"[Telemetry] OTLP traces -> {OTLP_ENDPOINT}")
-    except Exception as _e:
-        logging.getLogger(__name__).warning(
-            f"[Telemetry] OTLP trace exporter unavailable ({_e}), falling back to console only"
-        )
+else:
+    _tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{OTLP_ENDPOINT}/v1/traces")))
 
 trace.set_tracer_provider(_tracer_provider)
 tracer: trace.Tracer = trace.get_tracer(SERVICE_NAME)
 
 # ── Metrics ───────────────────────────────────────────────────────────────────
-_metric_readers = [] if OTLP_ENDPOINT else [
-    PeriodicExportingMetricReader(ConsoleMetricExporter(), export_interval_millis=60_000)
+_metric_readers = [
+    PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=f"{OTLP_ENDPOINT}/v1/metrics"), export_interval_millis=30_000)
+    if OTLP_ENDPOINT else PeriodicExportingMetricReader(ConsoleMetricExporter(), export_interval_millis=60_000)
 ]
-
-if OTLP_ENDPOINT:
-    try:
-        from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-        _metric_readers.append(
-            PeriodicExportingMetricReader(
-                OTLPMetricExporter(endpoint=f"{OTLP_ENDPOINT}/v1/metrics"),
-                export_interval_millis=30_000,
-            )
-        )
-    except Exception as _e:
-        logging.getLogger(__name__).warning(
-            f"[Telemetry] OTLP metric exporter unavailable ({_e}), falling back to console only"
-        )
 
 # Bucket mặc định của OTel dừng ở 10s và bắt đầu từ 5 (đơn vị): không đo được agent chạy 30s hay request tốn $0.01.
 _DURATION_BUCKETS = [250, 500, 1000, 2500, 5000, 10000, 20000, 30000, 60000, 90000, 120000, 180000, 300000, 600000]
@@ -145,16 +128,6 @@ tool_latency_ms = meter.create_histogram(
 )
 
 # ── Convenience helpers ───────────────────────────────────────────────────────
-
-def get_tracer() -> trace.Tracer:
-    """Return the shared tracer."""
-    return tracer
-
-
-def get_meter() -> metrics.Meter:
-    """Return the shared meter."""
-    return meter
-
 
 def shutdown():
     """Flush and shut down all providers (call on process exit)."""

@@ -8,7 +8,10 @@ from tavily import TavilyClient
 
 from config import TAVILY_API_KEY
 
-MAX_EXTRACT_CHARS = 8000
+# Kết quả tool được gửi lại ở mọi lượt sau của agent: cắt ngắn để giảm token input
+MAX_EXTRACT_CHARS = 3000
+MAX_SNIPPET_CHARS = 500
+MAX_RESULTS = 5
 _client = None
 
 
@@ -23,19 +26,20 @@ def _get_client() -> TavilyClient:
 
 def _slim(results: list[dict]) -> list[dict]:
     return [
-        {k: r.get(k) for k in ("title", "url", "content", "published_date", "score") if r.get(k) is not None}
+        {k: (r[k][:MAX_SNIPPET_CHARS] if k == "content" else r[k])
+         for k in ("title", "url", "content", "published_date", "score") if r.get(k) is not None}
         for r in results
     ]
 
 
 def web_search(query: str, max_results: int = 5) -> dict:
-    resp = _get_client().search(query, topic="general", max_results=max_results)
+    resp = _get_client().search(query, topic="general", max_results=max(1, min(max_results, MAX_RESULTS)))
     return {"query": query, "results": _slim(resp.get("results", []))}
 
 
 def news_search(query: str, max_results: int = 5) -> dict:
     """Tin trong 30 ngày gần nhất (spec chấm độ mới ≤ 30 ngày)."""
-    resp = _get_client().search(query, topic="news", time_range="month", max_results=max_results)
+    resp = _get_client().search(query, topic="news", time_range="month", max_results=max(1, min(max_results, MAX_RESULTS)))
     return {"query": query, "results": _slim(resp.get("results", []))}
 
 

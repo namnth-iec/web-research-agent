@@ -6,7 +6,7 @@ import anthropic
 import pytest
 
 import llm_gateway
-from agent import MAX_TURNS, Agent, AgentError
+from agent import MAX_TURNS, Agent, AgentError, structured_call
 from llm_gateway import LLMGateway, calc_cost
 from registry import registry as registry_module
 from registry.models import ToolDefinition
@@ -81,6 +81,14 @@ def test_max_tokens_raises_and_keeps_history_valid():
     assert agent.conversation_history[-1]["role"] == "user"
 
 
+def test_empty_answer_raises_and_is_not_kept_in_history():
+    # API từ chối tin rỗng: giữ lại thì mọi câu sau trong cuộc chat đều lỗi
+    agent, _ = make_agent(reply("end_turn", text(" ")))
+    with pytest.raises(AgentError, match="rỗng"):
+        agent.run("hi")
+    assert agent.conversation_history[-1]["role"] == "user"
+
+
 def test_stops_after_max_turns():
     agent, calls = make_agent(reply("tool_use", tool_use("echo", {"text": "a"})))
     with pytest.raises(AgentError, match="vượt"):
@@ -94,14 +102,14 @@ def test_fallback_model_on_connection_error(monkeypatch):
 
     def fake_invoke(model, **params):
         calls.append(model)
-        if model == llm_gateway.LLM_MODEL:
+        if model == llm_gateway.model_for("t"):
             raise anthropic.APIConnectionError(request=None)
         return reply("end_turn", text("ok"), model=model)
 
     gateway = LLMGateway()
     gateway.invoke = fake_invoke
     assert gateway.create(agent="t", messages=[]).model == "claude-sonnet-5-5"
-    assert calls == [llm_gateway.LLM_MODEL, "claude-sonnet-5-5"]
+    assert calls == [llm_gateway.model_for("t"), "claude-sonnet-5-5"]
 
 
 def test_no_fallback_on_request_bug(monkeypatch):
@@ -116,7 +124,7 @@ def test_no_fallback_on_request_bug(monkeypatch):
     gateway.invoke = fake_invoke
     with pytest.raises(ValueError):
         gateway.create(agent="t", messages=[])
-    assert calls == [llm_gateway.LLM_MODEL]
+    assert calls == [llm_gateway.model_for("t")]
 
 
 def test_calc_cost(monkeypatch):
@@ -169,8 +177,55 @@ def test_prompt_json_gives_up_after_retry(monkeypatch):
         agent.run("hi")
 
 
+def test_low_effort_disables_thinking_only_on_prompt_providers(monkeypatch):
+    client = _FakeClient('{"company": "A"}', '{"company": "B"}')
+    gateway = _prompt_gateway(monkeypatch, client)
+    structured_call("t", "sys", "x", _Lead, gateway, effort="low")
+    structured_call("t", "sys", "x", _Lead, gateway)  # report agent: effort mặc định, giữ thinking
+    assert client.calls[0]["thinking"] == {"type": "disabled"} and "thinking" not in client.calls[1]
+    monkeypatch.setattr(llm_gateway, "LLM_STRUCTURED_OUTPUT", "native")
+    claude = NS(calls=[])
+    claude.messages = NS(parse=lambda **p: claude.calls.append(p) or reply("end_turn", text("{}")))
+    LLMGateway(client=claude).create(agent="t", messages=[], output_format=_Lead, output_config={"effort": "low"})
+    assert "thinking" not in claude.calls[0]
+
+
 def test_custom_price_for_unknown_model(monkeypatch):
     monkeypatch.setattr(llm_gateway, "LLM_PRICE_INPUT", 0.5)
     monkeypatch.setattr(llm_gateway, "LLM_PRICE_OUTPUT", 1.0)
     assert calc_cost("deepseek-flash", 1_000_000, 1_000_000) == 1.5
     assert calc_cost("claude-opus-5-5", 1_000_000, 0) == 4.0
+
+
+def test_model_per_agent(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL_REPORT", "deepseek-flash")
+    assert llm_gateway.model_for("report") == "deepseek-flash"
+    assert llm_gateway.model_for("email") == llm_gateway.model_for("t")  # không đặt riêng → LLM_MODEL
+
+
+def test_deepseek_model_uses_own_client_with_prompt_json(monkeypatch):
+    from pydantic import BaseModel
+
+    class Lead(BaseModel):
+        company: str
+
+    sent = []
+
+    def fake_create(**kwargs):
+        sent.append(kwargs)
+        return reply("end_turn", text('{"company": "Vinamilk"}'), model="deepseek-flash")
+
+    monkeypatch.setattr(llm_gateway, "DEEPSEEK_API_KEY", "k")
+    monkeypatch.setenv("LLM_MODEL_EMAIL", "deepseek-flash")
+    gateway = LLMGateway(client=NS(), deepseek_client=NS(messages=NS(create=fake_create)))  # client Claude không được gọi
+    assert structured_call("email", "sys", "mail", Lead, gateway, effort="low").company == "Vinamilk"
+    assert sent[0]["model"] == "deepseek-flash"
+    assert "JSON Schema" in sent[0]["system"] and sent[0]["thinking"] == {"type": "disabled"}
+
+
+def test_create_uses_requested_model():
+    calls = []
+    gateway = LLMGateway()
+    gateway.invoke = lambda model, **p: calls.append(model) or reply("end_turn", text("ok"), model=model)
+    agent = Agent("chat", "sys", [], gateway=gateway, model="deepseek-flash")
+    assert agent.run("hi") == "ok" and calls == ["deepseek-flash"] and agent.last_model == "deepseek-flash"

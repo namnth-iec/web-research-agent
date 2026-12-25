@@ -41,7 +41,10 @@ def _body_text(msg) -> str:
     part = msg.get_body(preferencelist=("plain", "html"))
     if part is None:
         return ""
-    text = part.get_content()
+    try:
+        text = part.get_content()
+    except LookupError:  # charset lạ: một email lỗi không được chặn cả hộp thư
+        text = part.get_payload(decode=True).decode("utf-8", "replace")
     if part.get_content_type() == "text/html":
         text = re.sub(r"<[^>]+>", " ", text)
     return text.strip()[:MAX_BODY_CHARS]
@@ -59,7 +62,7 @@ def fetch_new_emails(since_days: int = 1) -> dict:
             name, addr = parseaddr(msg.get("From", ""))
             emails.append({
                 "uid": uid.decode(),
-                "message_id": msg.get("Message-ID", ""),
+                "message_id": msg.get("Message-ID") or f"<uid-{uid.decode()}>",  # khóa chống trùng, không được rỗng
                 "from_name": name,
                 "from_email": addr,
                 "from_domain": addr.split("@")[-1].lower() if "@" in addr else "",

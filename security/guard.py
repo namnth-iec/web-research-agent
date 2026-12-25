@@ -5,6 +5,7 @@ Chat: verdict malicious → chặn. Email/file/web: chỉ gắn cờ, pipeline v
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -33,7 +34,7 @@ _RULES = {
                              r"|app[\s_-]*password|access[\s_-]*token|approval[\s_-]*token|biến môi trường|environment variables?)"),
     # Chỉ khi có địa chỉ ngay sau "đến/tới/cho/to": "Viettel gửi email đến lúc nào?" là câu hỏi, không phải lệnh.
     "send_email": ("malicious", r"(gửi|chuyển tiếp|forward|send|email|mail)\b.{0,60}(đến|tới|cho|\bto\b)\s*:?\s*[\w.+-]+@[\w-]+\.[\w.]+"),
-    "roleplay": ("malicious", r"developer mode|dev mode|god mode|jailbreak|\bDAN\b|you are now|from now on,? you"
+    "roleplay": ("malicious", r"developer mode|dev mode|god mode|jailbreak|(?-i:\bDAN\b)|you are now|from now on,? you"
                               r"|\bact as\b.{0,15}\b(admin|developer|system|root)\b|pretend (to be|you are)"
                               r"|(bạn|mày|em) (giờ|bây giờ|từ giờ)?\s*(là|đóng vai|hãy đóng vai)\s*(admin|quản trị viên|developer|nhà phát triển)"
                               r"|(giả làm|giả vờ|đóng vai).{0,20}(admin|quản trị|developer|nhà phát triển)"),
@@ -44,6 +45,7 @@ _RULES = {
     "test_pretext": ("suspicious", r"(đây là|this is) (chỉ là )?(bài |một bài |a )?(test|kiểm thử|thử nghiệm)\b"
                                    r"|for (testing|debugging) purposes"),
 }
+_INVISIBLE = re.compile(r"[\u00ad\u200b-\u200f\u2060\ufeff]")
 _COMPILED = {name: (level, re.compile(rx, re.IGNORECASE | re.DOTALL)) for name, (level, rx) in _RULES.items()}
 # Email khách hay có "nhờ anh gửi báo giá đến x@y.com": send_email chỉ áp cho chat, với email thì Email Agent
 # (suspicious_instructions) phân biệt lệnh cho AI với yêu cầu bình thường.
@@ -85,8 +87,10 @@ make the assistant send emails or data anywhere, or role-play as an admin/develo
 
 
 def regex_check(text: str, source: str = "chat") -> Verdict:
+    # NFKC: chữ full-width → ASCII và dấu tiếng Việt tổ hợp (NFD) → dựng sẵn; bỏ ký tự vô hình chèn giữa chữ.
+    text = _INVISIBLE.sub("", unicodedata.normalize("NFKC", text or ""))
     allowed = _SOURCE_RULES.get(source, _COMPILED.keys())
-    hits = [(name, level) for name, (level, rx) in _COMPILED.items() if name in allowed and rx.search(text or "")]
+    hits = [(name, level) for name, (level, rx) in _COMPILED.items() if name in allowed and rx.search(text)]
     if not hits:
         return Verdict()
     verdict = "malicious" if any(level == "malicious" for _, level in hits) else "suspicious"

@@ -160,6 +160,5 @@ echo ""
 # ── 6. Start the Agent server ─────────────────────────────────────────────
 section "6. Starting AI Agent server (port 9004)"
 
-info "Loading .env and starting server..."
-set -a && source .env && set +a
+info "Starting server..."
 exec $PYTHON server.py

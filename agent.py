@@ -8,6 +8,7 @@ import uuid
 
 from llm_gateway import LLMGateway, cost_meter
 from registry import ToolDefinition, ToolRegistry, agent_key
+from security.sanitize import untrusted
 from telemetry import agent_request_cost_usd, agent_request_duration_ms, agent_requests, tracer
 
 # Mỗi lượt = 1 lần gọi LLM; chặn agent gọi tool vòng vòng đốt tiền.
@@ -27,11 +28,14 @@ class Agent:
         gateway: LLMGateway | None = None,
         output_format: type | None = None,
         effort: str | None = None,
+        model: str | None = None,
     ):
         self.name = name
         # output_format (Pydantic): run() trả object đã validate thay vì text.
         self.output_format = output_format
         self.effort = effort
+        self.model = model  # None = model_for(name); chat truyền model người dùng chọn
+        self.last_model: str | None = None  # model thực sự trả lời (có thể là fallback / downgrade)
         self.system_prompt = system_prompt
         self.api_key = agent_key(name)  # tool nào được gọi do scope của tên agent quyết định (registry.AGENTS)
         self.gateway = gateway or LLMGateway()
@@ -69,7 +73,8 @@ class Agent:
                 params["output_format"] = self.output_format
             if self.effort:
                 params["output_config"] = {"effort": self.effort}
-            response = self.gateway.create(agent=self.name, **params)
+            response = self.gateway.create(agent=self.name, model=self.model, **params)
+            self.last_model = response.model
             stop = response.stop_reason
 
             if stop not in ("end_turn", "tool_use", "pause_turn"):
@@ -85,7 +90,10 @@ class Agent:
                     if getattr(response, "parsed_output", None) is None:
                         raise AgentError(f"Agent '{self.name}' không trả JSON hợp lệ")
                     return response.parsed_output
-                text ="\n".join(b.text for b in response.content if b.type == "text")
+                text = "\n".join(b.text for b in response.content if b.type == "text")
+                if not text.strip():  # tin rỗng nằm trong history thì API từ chối mọi lượt sau
+                    self.conversation_history.pop()
+                    raise AgentError(f"Agent '{self.name}' trả lời rỗng")
                 span.set_attribute("agent.llm_turns", turn)
                 span.set_attribute("agent.response_length", len(text))
                 return text
@@ -107,7 +115,7 @@ class Agent:
             results.append({
                 "type": "tool_result",
                 "tool_use_id": block.id,
-                "content": json.dumps(result, ensure_ascii=False),
+                "content": untrusted(block.name, json.dumps(result, ensure_ascii=False)),  # web/email/file: dữ liệu, không phải lệnh
                 "is_error": "error" in result,
             })
         return results

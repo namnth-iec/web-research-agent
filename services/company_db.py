@@ -27,12 +27,14 @@ def _connect() -> sqlite3.Connection:
 
 
 def query_company(domain_or_name: str) -> dict:
-    """Tìm công ty theo domain (khớp cả subdomain, vd vn.bosch.com) hoặc theo tên."""
+    """Tìm công ty theo domain (khớp cả subdomain, vd vn.bosch.com) hoặc theo phần đầu của tên."""
     key = domain_or_name.strip().lower()
+    if not key:  # chuỗi rỗng khớp mọi công ty
+        return {"found": False, "query": domain_or_name}
     with closing(_connect()) as conn:
         row = conn.execute(
-            "SELECT * FROM companies WHERE ? = domain OR ? LIKE '%.' || domain OR lower(name) LIKE ?",
-            (key, key, f"%{key}%"),
+            "SELECT * FROM companies WHERE ? = domain OR ? LIKE '%.' || domain OR instr(lower(name), ?) = 1",
+            (key, key, key),
         ).fetchone()
         if not row:
             return {"found": False, "query": domain_or_name}

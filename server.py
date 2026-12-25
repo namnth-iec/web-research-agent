@@ -9,28 +9,39 @@ import threading
 import traceback
 import uuid
 from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import unquote
 
 import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 import telemetry  # noqa: F401 – initialises OTel providers
-from agent import Agent
 from agents.chat import build_chat_agent, guarded_chat
 from approvals import decide
-from config import APPROVAL_TOKEN, CHAT_RATE_PER_MIN, LLM_MODEL, RUN_RATE_PER_MIN, SCHEDULE_HOUR, SCHEDULER_ENABLED
+from config import (APPROVAL_TOKEN, CHAT_HISTORY_MESSAGES, CHAT_MODELS, CHAT_RATE_PER_MIN, CHAT_RETENTION_DAYS, RUN_RATE_PER_MIN,
+                    SCHEDULE_HOUR, SCHEDULER_ENABLED, model_for)
 from llm_gateway import BudgetExceeded
 from orchestrator import load_sample_emails, run_pipeline
 from registry import AGENTS
+from registry import registry as registry_module
 from registry.registry import RateLimiter
+from security.guard import INSTRUCTION_RULES, check_text
 from services import app_db
+from services.file_reader import MAX_CHARS, read_upload
 from telemetry import agent_info, agent_requests, security_events
 
 # Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
 chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
+# shortcut: cả file nằm trong RAM khi nhận, đủ cho dùng cá nhân; nhiều người dùng hoặc nâng mức này thì ghi thẳng ra đĩa.
+# Đổi số này thì đổi cả MAX_FILE_MB trong static/js/chat.js.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_CHAT_FILES = 3  # nội dung mọi file được gửi kèm mỗi câu hỏi
 run_limiter = RateLimiter(max_calls=RUN_RATE_PER_MIN, window_seconds=60)
 
 
@@ -51,7 +62,7 @@ def check_rate(limiter: RateLimiter, key: str, source: str):
 async def lifespan(app):
     # Panel "Agents" trên Grafana; series request có sẵn từ 0 để hiện "0 lỗi" thay vì trống.
     for name in AGENTS:
-        agent_info.add(1, {"agent": name, "model": LLM_MODEL})
+        agent_info.add(1, {"agent": name, "model": model_for(name)})
         for status in ("ok", "error"):
             agent_requests.add(0, {"agent": name, "status": status})
     # Chạy 1 worker uvicorn: nhiều worker sẽ có nhiều scheduler chạy trùng.
@@ -69,48 +80,86 @@ app = FastAPI(title="Web Research Agent", lifespan=lifespan)
 FastAPIInstrumentor.instrument_app(app)  # auto-trace every HTTP request
 # Không bật CORS: UI chạy cùng origin; CORS "*" cho phép mọi website gọi /api/chat từ trình duyệt người dùng.
 
-# Per-session agents (keyed by session_id)
-sessions: dict[str, Agent] = {}
-
-
-def get_agent(session_id: str) -> Agent:
-    if session_id not in sessions:
-        sessions[session_id] = build_chat_agent()
-    return sessions[session_id]
-
-
 # ---- API Models ----
 
 class ChatRequest(BaseModel):
-    session_id: str = "default"
+    # Bắt buộc, không có mặc định: mọi client quên gửi sẽ dùng chung lịch sử "default" và đọc được ngữ cảnh của nhau.
+    session_id: str = Field(min_length=1, max_length=100)
     # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
-    message: str = Field(max_length=4000)
+    # pattern: tin chỉ có khoảng trắng bị API LLM từ chối, lưu lại thì các lượt sau cũng lỗi theo.
+    message: str = Field(max_length=4000, pattern=r"\S")
+    model: str | None = Field(None, max_length=100)  # một trong chat_models(); trống = model mặc định của chat
 
 
 class ClearRequest(BaseModel):
-    session_id: str = "default"
+    session_id: str = Field(min_length=1, max_length=100)
 
 
 class ChatResponse(BaseModel):
     response: str
     tools_used: list[str] = []
     blocked: bool = False
+    model: str = ""  # model thực sự trả lời
+    message_id: int | None = None  # để like/dislike; None khi câu bị chặn (không lưu)
+
+
+class FeedbackRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    message_id: int
+    rating: Literal[1, -1] | None  # None = bỏ đánh giá
 
 
 # ---- API Endpoints ----
 
-@app.post("/api/chat")
+def require_token(x_approval_token: str | None = Header(None)):
+    """Chat (đọc được lịch, CRM, Drive, KB) và briefing đều chạm dữ liệu khách, briefing còn gửi được email: bắt buộc
+    token. Chỉ nhận qua header: token trong URL sẽ nằm trong access log và span OTel (http.url)."""
+    if not APPROVAL_TOKEN:
+        raise HTTPException(503, "Chưa cấu hình APPROVAL_TOKEN trong .env")
+    given = x_approval_token or ""
+    if not secrets.compare_digest(given.encode(), APPROVAL_TOKEN.encode()):
+        raise HTTPException(401, "Sai hoặc thiếu approval token")
+
+
+# Tên và mô tả trong menu chọn model của ô chat; model không có ở đây thì hiện nguyên tên.
+MODEL_INFO = {
+    "deepseek-flash": ("DeepSeek Flash", "DeepSeek · nhanh, giá rẻ"),
+    "claude-haiku-5-5": ("Claude Haiku 5.5", "Anthropic Claude"),
+}
+
+
+def chat_models() -> list[str]:
+    default = model_for("chat")
+    return [default] + [m for m in CHAT_MODELS if m != default]
+
+
+@app.get("/api/chat/models")
+def list_chat_models():
+    models = [{"id": m, "label": MODEL_INFO.get(m, (m, ""))[0], "description": MODEL_INFO.get(m, (m, ""))[1]}
+              for m in chat_models()]
+    return {"default": model_for("chat"), "models": models}
+
+
+@app.post("/api/chat", dependencies=[Depends(require_token)])
 def chat(req: ChatRequest, request: Request):
     check_rate(chat_limiter, client_ip(request), "chat")
+    if req.model and req.model not in chat_models():
+        raise HTTPException(400, f"Model '{req.model}' không có trong CHAT_MODELS")
     try:
-        agent = get_agent(req.session_id)
-        response, verdict = guarded_chat(agent, req.message)
-        if verdict.blocked:
+        # Mỗi lượt dựng agent mới từ DB (mẫu Đôla): restart không mất hội thoại, RAM không phình theo số session,
+        # và chỉ gửi lại CHAT_HISTORY_MESSAGES tin text nên chi phí mỗi câu không tăng dần theo độ dài hội thoại.
+        # Lịch sử là text thuần nên đổi model giữa hội thoại vẫn nối tiếp được.
+        agent = build_chat_agent(req.model)
+        agent.conversation_history = app_db.recent_chat(req.session_id, CHAT_HISTORY_MESSAGES)
+        response, verdict = guarded_chat(agent, req.message, app_db.chat_files(req.session_id))
+        if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
             return ChatResponse(response=response, blocked=True)
+        message_id = app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS, agent.last_model or "")
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
-        return ChatResponse(response=response, tools_used=tools_used)
+        return ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "",
+                            message_id=message_id)
     except BudgetExceeded as e:
         return JSONResponse(status_code=429, content={"response": str(e), "tools_used": []})
     except Exception as e:
@@ -122,12 +171,52 @@ def chat(req: ChatRequest, request: Request):
         )
 
 
+@app.get("/api/chat/history")
+def chat_history(x_session_id: str = Header(min_length=1, max_length=100)):
+    """Mở lại một cuộc trò chuyện. Ai biết session_id thì đọc được, nên không có endpoint liệt kê session:
+    chưa có đăng nhập, danh sách chỉ nằm trong trình duyệt của người dùng."""
+    return {"messages": app_db.chat_log(x_session_id, 200), "files": list(app_db.chat_files(x_session_id))}
+
+
+@app.post("/api/chat/feedback")
+def chat_feedback(req: FeedbackRequest):
+    if not app_db.rate_answer(req.session_id, req.message_id, req.rating):
+        raise HTTPException(404, "Không có câu trả lời này trong cuộc trò chuyện")
+    return {"rating": req.rating}
+
+
+@app.post("/api/upload", dependencies=[Depends(require_token)])
+async def upload(request: Request, x_session_id: str = Header(min_length=1, max_length=100),
+                 x_filename: str = Header(min_length=1, max_length=2500)):
+    """Body là nội dung file. Lưu phần chữ theo session; các câu hỏi sau trong session đều thấy file.
+    session và tên file (percent-encoded) nằm ở header: để trong URL thì lọt vào access log và span OTel."""
+    session_id, filename = x_session_id, unquote(x_filename)
+    check_rate(chat_limiter, f"upload:{client_ip(request)}", "upload")
+    data = bytearray()
+    async for chunk in request.stream():  # đếm khi nhận: Content-Length có thể thiếu hoặc sai
+        data += chunk
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"File lớn hơn {MAX_UPLOAD_BYTES // 1024 // 1024} MB")
+
+    def store():
+        files = app_db.chat_files(session_id)
+        if filename not in files and len(files) >= MAX_CHAT_FILES:
+            raise HTTPException(400, f"Mỗi cuộc trò chuyện tối đa {MAX_CHAT_FILES} file")
+        try:
+            text = read_upload(filename, bytes(data))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        app_db.save_chat_file(session_id, filename, text)
+        return {"name": filename, "truncated": len(text) > MAX_CHARS,
+                "flagged": bool(INSTRUCTION_RULES & set(check_text(text, "attachment").rules))}
+
+    return await run_in_threadpool(store)
+
+
 @app.post("/api/clear")
 def clear_session(req: ClearRequest):
-    session_id = req.session_id or "default"
-    if session_id in sessions:
-        sessions[session_id].clear_history()
-    return {"status": "cleared", "session_id": session_id}
+    app_db.clear_chat(req.session_id)
+    return {"status": "cleared", "session_id": req.session_id}
 
 
 @app.get("/api/health")
@@ -137,21 +226,10 @@ def health():
 
 # ---- Briefing pipeline + Human Approval ----
 
-def require_token(x_approval_token: str | None = Header(None)):
-    """Endpoint briefing chứa dữ liệu khách và có quyền gửi email: bắt buộc token.
-    Chỉ nhận qua header: token trong URL sẽ nằm trong access log và span OTel (http.url)."""
-    if not APPROVAL_TOKEN:
-        raise HTTPException(503, "Chưa cấu hình APPROVAL_TOKEN trong .env")
-    given = x_approval_token or ""
-    if not secrets.compare_digest(given.encode(), APPROVAL_TOKEN.encode()):
-        raise HTTPException(401, "Sai hoặc thiếu approval token")
-
-
 @app.get("/api/audit", dependencies=[Depends(require_token)])
-def get_audit(session_id: str = "default"):
+def get_audit():
     # Audit log dùng chung mọi session và chứa nội dung briefing (tham số send_email/save_to_kb)
-    agent = get_agent(session_id)
-    return {"audit_log": agent.get_audit_log()}
+    return {"audit_log": list(registry_module.AUDIT_LOG)}
 
 
 class RunRequest(BaseModel):
@@ -235,6 +313,18 @@ def serve_briefings():
 
 # ---- Serve HTML UI ----
 
+class NoCacheStatic(StaticFiles):
+    """CSS/JS của UI: luôn hỏi lại server (ETag), sửa file xong F5 là thấy, không dính bản cũ trong cache."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", NoCacheStatic(directory="static"), name="static")
+
+
 @app.get("/", response_class=HTMLResponse)
 def serve_ui():
     with open("static/index.html", "r", encoding="utf-8") as f:
@@ -244,4 +334,5 @@ def serve_ui():
 if __name__ == "__main__":
     # Chỉ localhost: cloudflared trên máy này chuyển request vào. Mở 0.0.0.0 thì ai trong mạng cũng gửi được
     # CF-Connecting-IP giả để lách rate limit theo IP.
-    uvicorn.run(app, host="127.0.0.1", port=9004)
+    # access_log=False: mỗi lần mở trang in cả chục dòng GET, che mất lỗi thật. Request vẫn xem được ở trace trên Grafana.
+    uvicorn.run(app, host="127.0.0.1", port=9004, access_log=False)

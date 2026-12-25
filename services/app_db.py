@@ -1,10 +1,10 @@
-"""Trạng thái pipeline (SQLite): runs, email đã xử lý (idempotent), hàng chờ duyệt."""
+"""Trạng thái app (SQLite): runs, email đã xử lý (idempotent), hàng chờ duyệt, lịch sử chat, chi phí LLM theo ngày."""
 
 import json
 import os
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 APP_DB_PATH = os.getenv("APP_DB_PATH", "data/app.db")
 
@@ -25,6 +25,17 @@ CREATE TABLE IF NOT EXISTS approvals (
     payload_json TEXT, status TEXT DEFAULT 'pending', reviewer_note TEXT, result_json TEXT,
     created_at TEXT, decided_at TEXT
 );
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, text TEXT, created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
+CREATE TABLE IF NOT EXISTS chat_files (
+    session_id TEXT, name TEXT, text TEXT, created_at TEXT, PRIMARY KEY (session_id, name)
+);
+CREATE TABLE IF NOT EXISTS chat_feedback (
+    message_id INTEGER PRIMARY KEY, session_id TEXT, model TEXT, rating INTEGER
+);
+CREATE TABLE IF NOT EXISTS llm_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL);
 """
 
 
@@ -34,6 +45,14 @@ def _conn() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
     return conn
+
+
+# Dòng 'processing' / 'executing' cũ hơn mức này là của tiến trình đã tắt giữa chừng: cho nhận lại.
+_STALE = timedelta(hours=1)
+
+
+def _stale_before() -> str:
+    return (datetime.now() - _STALE).isoformat(timespec="seconds")
 
 
 def _now() -> str:
@@ -77,8 +96,9 @@ def list_runs(limit: int = 20) -> list[dict]:
 def claim_email(message_id: str, run_id: str) -> bool:
     """Đánh dấu email đang xử lý; False nếu email đã được run khác nhận (job 8h và nút Run now không chạy trùng)."""
     with closing(_conn()) as c, c:
-        cur = c.execute("INSERT OR IGNORE INTO processed_emails VALUES (?, ?, 'processing', '', ?)",
-                        (message_id, run_id, _now()))
+        cur = c.execute("INSERT INTO processed_emails VALUES (?, ?, 'processing', '', ?) "
+                        "ON CONFLICT (message_id) DO UPDATE SET run_id = excluded.run_id, processed_at = excluded.processed_at "
+                        "WHERE status = 'processing' AND processed_at < ?", (message_id, run_id, _now(), _stale_before()))
         return cur.rowcount == 1
 
 
@@ -102,7 +122,8 @@ def create_approval(run_id: str, company: str, domain: str, payload: dict) -> in
 
 def get_approval(approval_id: int) -> dict | None:
     with closing(_conn()) as c:
-        return _row(c.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+        return _row(c.execute("SELECT a.*, r.trace_id FROM approvals a LEFT JOIN runs r ON r.id = a.run_id "
+                              "WHERE a.id = ?", (approval_id,)).fetchone())
 
 
 def list_approvals(status: str | None = None, limit: int = 50) -> list[dict]:
@@ -110,14 +131,17 @@ def list_approvals(status: str | None = None, limit: int = 50) -> list[dict]:
         if status:
             rows = c.execute("SELECT * FROM approvals WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
         else:
-            rows = c.execute("SELECT * FROM approvals ORDER BY id DESC LIMIT ?", (limit,))
+            rows = c.execute("SELECT * FROM approvals ORDER BY status IN ('pending', 'executing') DESC, id DESC LIMIT ?", (limit,))
         return [_row(r) for r in rows]
 
 
 def claim_approval(approval_id: int) -> bool:
-    """pending -> executing một cách nguyên tử: bấm Approve 2 lần (hoặc 2 tab) không gửi email 2 lần."""
+    """pending -> executing một cách nguyên tử: bấm Approve 2 lần (hoặc 2 tab) không gửi email 2 lần.
+    Duyệt có lỗi, hoặc app tắt giữa lúc duyệt, thì được nhận lại để làm nốt."""
     with closing(_conn()) as c, c:
-        cur = c.execute("UPDATE approvals SET status = 'executing' WHERE id = ? AND status = 'pending'", (approval_id,))
+        cur = c.execute("UPDATE approvals SET status = 'executing', decided_at = ? WHERE id = ? AND "
+                        "(status IN ('pending', 'approved_with_errors') OR (status = 'executing' AND decided_at < ?))",
+                        (_now(), approval_id, _stale_before()))
         return cur.rowcount == 1
 
 
@@ -135,3 +159,75 @@ def add_memory_revision(memory_id: str, scope: str, action: str, fact: str, prev
     with closing(_conn()) as c, c:
         c.execute("INSERT INTO memory_revisions (memory_id, scope, action, fact, previous, source, created_at) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?)", (memory_id, scope, action, fact, previous, source, _now()))
+
+
+def chat_log(session_id: str, limit: int) -> list[dict]:
+    """`limit` tin gần nhất (cũ trước), kèm id và đánh giá (1 like, -1 dislike, None chưa đánh giá)."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT m.id, m.role, m.text AS content, f.rating FROM chat_messages m "
+                         "LEFT JOIN chat_feedback f ON f.message_id = m.id "
+                         "WHERE m.session_id = ? ORDER BY m.id DESC LIMIT ?", (session_id, limit)).fetchall()
+    messages = [dict(r) for r in reversed(rows)]
+    return messages[1:] if messages and messages[0]["role"] == "assistant" else messages  # LLM cần bắt đầu bằng user
+
+
+def recent_chat(session_id: str, limit: int) -> list[dict]:
+    """chat_log dạng message của LLM. Chỉ text: kết quả tool của lượt cũ không gửi lại."""
+    return [{"role": m["role"], "content": m["content"]} for m in chat_log(session_id, limit)]
+
+
+def save_chat(session_id: str, question: str, answer: str, retention_days: int, model: str = "") -> int:
+    """Lưu một lượt hỏi đáp và xoá tin cũ hơn retention_days (chat có thể chứa dữ liệu khách). Trả id của câu trả lời."""
+    now = _now()
+    cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    insert = "INSERT INTO chat_messages (session_id, role, text, created_at) VALUES (?, ?, ?, ?)"
+    with closing(_conn()) as c, c:
+        c.execute(insert, (session_id, "user", question, now))
+        message_id = c.execute(insert, (session_id, "assistant", answer, now)).lastrowid
+        c.execute("INSERT INTO chat_feedback (message_id, session_id, model) VALUES (?, ?, ?)", (message_id, session_id, model))
+        c.execute("DELETE FROM chat_messages WHERE created_at < ?", (cutoff,))
+        c.execute("DELETE FROM chat_files WHERE created_at < ?", (cutoff,))
+        c.execute("DELETE FROM chat_feedback WHERE message_id NOT IN (SELECT id FROM chat_messages)")
+    return message_id
+
+
+def rate_answer(session_id: str, message_id: int, rating: int | None) -> bool:
+    """False nếu không có câu trả lời này trong session."""
+    with closing(_conn()) as c, c:
+        return c.execute("INSERT INTO chat_feedback (message_id, session_id, rating) "
+                         "SELECT id, session_id, ? FROM chat_messages WHERE id = ? AND session_id = ? AND role = 'assistant' "
+                         "ON CONFLICT (message_id) DO UPDATE SET rating = excluded.rating",
+                         (rating, message_id, session_id)).rowcount > 0
+
+
+def clear_chat(session_id: str):
+    with closing(_conn()) as c, c:
+        c.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM chat_files WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM chat_feedback WHERE session_id = ?", (session_id,))
+
+
+def chat_files(session_id: str) -> dict[str, str]:
+    """{tên file: nội dung chữ} người dùng đã tải lên trong cuộc trò chuyện này."""
+    with closing(_conn()) as c:
+        return {r["name"]: r["text"] for r in
+                c.execute("SELECT name, text FROM chat_files WHERE session_id = ? ORDER BY rowid", (session_id,))}
+
+
+def save_chat_file(session_id: str, name: str, text: str):
+    """Tải lại file cùng tên thì thay bản cũ."""
+    with closing(_conn()) as c, c:
+        c.execute("INSERT OR REPLACE INTO chat_files (session_id, name, text, created_at) VALUES (?, ?, ?, ?)",
+                  (session_id, name, text, _now()))
+
+
+def add_spend(usd: float):
+    with closing(_conn()) as c, c:
+        c.execute("INSERT INTO llm_spend VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd",
+                  (date.today().isoformat(), usd))
+
+
+def spent_today() -> float:
+    with closing(_conn()) as c:
+        row = c.execute("SELECT usd FROM llm_spend WHERE day = ?", (date.today().isoformat(),)).fetchone()
+    return row["usd"] if row else 0.0

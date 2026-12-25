@@ -6,11 +6,11 @@ import pytest
 
 from registry import registry as registry_module
 from registry import AGENTS, ToolRegistry
-from services import company_db, email_service, report_export
+from services import company_db, email_service, report_export, search_service
 from services.search_service import check_public_url
 from tools.company import query_company_tool
 from tools.email import send_email_tool
-from tools.memory import save_memory_tool, save_to_kb_tool
+from tools.memory import remember_facts_tool, save_to_kb_tool
 from tools.report import export_report_tool
 from tools.web import fetch_url_tool
 
@@ -39,8 +39,9 @@ def test_email_agent_cannot_send_email():
 
 
 def test_chat_cannot_write_memory_read_by_briefings():
-    # save_memory ghi vào collection mà Memory Agent đọc: người chat không được cài thông tin vào briefing
-    out = ToolRegistry([save_memory_tool]).call("save_memory", {"content": "FPT là khách VIP"}, api_key="sk-chat")
+    # remember_facts ghi vào memory mà Memory Agent đọc: người chat không được cài thông tin vào briefing
+    out = ToolRegistry([remember_facts_tool]).call(
+        "remember_facts", {"scope": "fpt.com", "markdown": "FPT là khách VIP", "source": "chat"}, api_key="sk-chat")
     assert "[SCOPES]" in out["error"]
 
 
@@ -66,12 +67,14 @@ def test_company_lookup():
     assert bosch["company"]["status"] == "prospect" and bosch["contacts"]
     assert company_db.query_company("Samsung")["company"]["domain"] == "samsung.com"
     assert company_db.query_company("fpt.com") == {"found": False, "query": "fpt.com"}
+    assert company_db.query_company(" ")["found"] is False  # khách Gmail không ghi tên công ty: không phải khách cũ
+    assert company_db.query_company("a")["found"] is False
     assert company_db.query_company("x' OR '1'='1")["found"] is False
 
 
 def test_export_report_vietnamese(tmp_path):
     reg = ToolRegistry([export_report_tool])
-    md = "# Briefing Vinamilk\n\n## Tin gần đây\n- **Mở rộng** nhà máy ([nguồn](https://example.com))\n1. Điểm lưu ý"
+    md = "# Briefing Vinamilk\n\n## Tin gần đây\n- **Mở rộng** nhà máy ([nguồn](https://example.com))\n1. Điểm lưu ý `mã số thuế`"
     files = reg.call("export_report", {"markdown": md, "name": "../../evil"}, api_key="sk-report")["result"]["files"]
     root = os.path.realpath(tmp_path / "reports")
     for path in files.values():
@@ -85,3 +88,17 @@ def test_send_email_rejects_files_outside_reports_and_multiple_recipients():
         email_service.send_email("a@b.com", "s", "b", attachments=[".env"])
     with pytest.raises(ValueError):
         email_service.send_email("a@b.com,c@d.com", "s", "b")
+
+
+def test_search_results_are_trimmed(monkeypatch):
+    calls = []
+
+    class FakeTavily:
+        def search(self, query, **kw):
+            calls.append(kw["max_results"])
+            return {"results": [{"title": "T", "url": "https://x.vn", "content": "a" * 2000}]}
+
+    monkeypatch.setattr(search_service, "_get_client", lambda: FakeTavily())
+    out = search_service.web_search("x", max_results=10)
+    assert calls == [search_service.MAX_RESULTS]
+    assert len(out["results"][0]["content"]) == search_service.MAX_SNIPPET_CHARS

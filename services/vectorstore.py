@@ -48,13 +48,12 @@ def _where(where: dict | None) -> Filter | None:
     return Filter(must=[FieldCondition(key=k, match=MatchValue(value=v)) for k, v in where.items()]) if where else None
 
 
-def search_memory(query_vector: list[float], top_k: int = 5, where: dict | None = None) -> list[dict]:
+def search_memory(query_vector: list[float], top_k: int = 5) -> list[dict]:
     """Search memory by semantic similarity."""
     ensure_collection()
     results = _get_client().query_points(
         collection_name=MEMORY_COLLECTION,
         query=query_vector,
-        query_filter=_where(where),
         limit=top_k,
         with_payload=True,
     )
@@ -96,10 +95,3 @@ def list_all_memories(limit: int = 100, where: dict | None = None) -> list[dict]
 def delete_memories(ids: list[str]):
     ensure_collection()
     _get_client().delete(collection_name=MEMORY_COLLECTION, points_selector=PointIdsList(points=ids))
-
-
-def clear_memory():
-    """Clear all memory."""
-    collections = [c.name for c in _get_client().get_collections().collections]
-    if MEMORY_COLLECTION in collections:
-        _get_client().delete_collection(collection_name=MEMORY_COLLECTION)

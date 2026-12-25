@@ -10,7 +10,6 @@ import json
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date
 
 import anthropic
 from pydantic import ValidationError
@@ -19,12 +18,16 @@ from opentelemetry import trace
 from config import (
     DAILY_BUDGET_USD,
     LLM_EFFORT,
+    DEEPSEEK_API_KEY,
+    DEEPSEEK_BASE_URL,
+    LLM_DOWNGRADE_MODEL,
     LLM_FALLBACK_MODEL,
-    LLM_MODEL,
     LLM_PRICE_INPUT,
     LLM_PRICE_OUTPUT,
     LLM_STRUCTURED_OUTPUT,
+    model_for,
 )
+from services import app_db
 from telemetry import (
     llm_call_counter,
     llm_cost_usd,
@@ -48,7 +51,8 @@ _DEFAULT_PRICE = PRICING["claude-opus-5-5"]
 # Model có server-side fallback khi bị refusal (beta server-side-fallback-2026-07-01).
 _SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1", "claude-fable-5-2"}
 
-MAX_TOKENS = 16000
+# Briefing dài (Samsung) + thinking vượt 16000. Trên ~21k token SDK đòi streaming nếu client dùng timeout mặc định.
+MAX_TOKENS = 32000
 
 
 class BudgetExceeded(RuntimeError):
@@ -59,8 +63,6 @@ class BudgetExceeded(RuntimeError):
 # Thread chạy bằng contextvars.copy_context() (orchestrator.submit) thấy cùng các meter đó.
 _meters: contextvars.ContextVar[tuple] = contextvars.ContextVar("llm_cost_meters", default=())
 _lock = threading.Lock()
-# shortcut: tổng chi tiêu trong ngày giữ trong RAM, khởi động lại app thì về 0; cần chặt hơn thì lưu vào app_db.
-_spend = {"day": date.today(), "usd": 0.0}
 
 
 @contextmanager
@@ -78,16 +80,19 @@ def _record_spend(cost: float):
     with _lock:
         for meter in _meters.get():
             meter[0] += cost
-        if _spend["day"] != date.today():
-            _spend.update(day=date.today(), usd=0.0)
-        _spend["usd"] += cost
+    app_db.add_spend(cost)  # lưu DB: khởi động lại app không reset ngân sách ngày
 
 
-def _check_budget(agent: str):
-    spent = _spend["usd"] if _spend["day"] == date.today() else 0.0
-    if DAILY_BUDGET_USD and spent >= DAILY_BUDGET_USD:
-        security_events.add(1, {"source": agent, "rule": "daily_budget", "action": "blocked"})
+def _budget_models(agent: str, models: list[str]) -> list[str]:
+    """Vượt DAILY_BUDGET_USD: chuyển sang LLM_DOWNGRADE_MODEL (vd deepseek-flash, rẻ hơn) nếu có, không thì chặn
+    trước khi gọi LLM."""
+    if not DAILY_BUDGET_USD or app_db.spent_today() < DAILY_BUDGET_USD:
+        return models
+    action = "downgraded" if LLM_DOWNGRADE_MODEL else "blocked"
+    security_events.add(1, {"source": agent, "rule": "daily_budget", "action": action})
+    if not LLM_DOWNGRADE_MODEL:
         raise BudgetExceeded(f"Đã dùng hết ngân sách LLM hôm nay (${DAILY_BUDGET_USD:.2f}), thử lại vào ngày mai")
+    return [LLM_DOWNGRADE_MODEL]
 
 
 def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -115,40 +120,60 @@ def _should_fallback(error: Exception) -> bool:
     """Chỉ lỗi phía hạ tầng mới đổi model; request sai (400) thì đổi model cũng lỗi y như cũ."""
     if isinstance(error, anthropic.APIConnectionError):
         return True
-    return isinstance(error, anthropic.APIStatusError) and (error.status_code == 429 or error.status_code >= 500)
+    return isinstance(error, anthropic.APIStatusError) and (
+        error.status_code == 429 or error.status_code >= 500)
+
+
+def _is_deepseek(model: str) -> bool:
+    return model.lower().startswith("deepseek")
 
 
 class LLMGateway:
-    def __init__(self, client: anthropic.Anthropic | None = None):
+    def __init__(self, client: anthropic.Anthropic | None = None, deepseek_client: anthropic.Anthropic | None = None):
         self._client = client
+        self._deepseek = deepseek_client
         # Test gán lại hàm này để giả lập model.
-        self.invoke = self._invoke_claude
+        self.invoke = self._invoke
 
     @property
     def client(self) -> anthropic.Anthropic:
         if self._client is None:
-            self._client = anthropic.Anthropic()
+            self._client = anthropic.Anthropic(timeout=600)
         return self._client
 
-    def _invoke_claude(self, model: str, **params):
+    def _anthropic(self, model: str) -> anthropic.Anthropic:
+        """Client theo model: deepseek-* đi endpoint DeepSeek khi có DEEPSEEK_API_KEY, còn lại client mặc định."""
+        if not (_is_deepseek(model) and DEEPSEEK_API_KEY):
+            return self.client
+        if self._deepseek is None:
+            self._deepseek = anthropic.Anthropic(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL, timeout=600)
+        return self._deepseek
+
+    def _invoke(self, model: str, **params):
         params.setdefault("max_tokens", MAX_TOKENS)
         params.setdefault("output_config", {"effort": LLM_EFFORT})
-        if "output_format" in params and LLM_STRUCTURED_OUTPUT == "prompt":
+        # Provider tương thích Anthropic (DeepSeek) bỏ qua effort; agent "low" (trích xuất, phân loại) tắt hẳn thinking
+        # thì token đầu ra giảm ~90%. Claude giữ nguyên effort.
+        prompt_json = LLM_STRUCTURED_OUTPUT == "prompt" or _is_deepseek(model)
+        if prompt_json and params["output_config"].get("effort") == "low":
+            params["thinking"] = {"type": "disabled"}
+        if "output_format" in params and prompt_json:
             return self._invoke_prompt_json(model, params.pop("output_format"), params)
+        client = self._anthropic(model)
         # Có output_format (Pydantic) thì dùng parse: SDK gộp schema vào output_config và trả parsed_output.
         method = "parse" if "output_format" in params else "create"
         if model in _SERVER_FALLBACK_MODELS:
-            return getattr(self.client.beta.messages, method)(
+            return getattr(client.beta.messages, method)(
                 model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params
             )
-        return getattr(self.client.messages, method)(model=model, **params)
+        return getattr(client.messages, method)(model=model, **params)
 
     def _invoke_prompt_json(self, model: str, output_format, params: dict):
         """Provider không hỗ trợ output_config.format (vd DeepSeek): đưa schema vào system prompt, tự validate,
         sai thì cho model sửa 1 lần. Trả response có thêm parsed_output giống messages.parse."""
         schema = json.dumps(output_format.model_json_schema(), ensure_ascii=False)
         params["system"] = params.get("system", "") + _JSON_RULE.format(schema=schema)
-        response = self.client.messages.create(model=model, **params)
+        response = self._anthropic(model).messages.create(model=model, **params)
         response.parsed_output = None
         if response.stop_reason != "end_turn":  # tool_use / max_tokens: chưa phải câu trả lời cuối
             return response
@@ -160,7 +185,7 @@ class LLMGateway:
                 {"role": "user", "content": f"Câu trả lời chưa đúng schema ({str(error)[:500]}). "
                                             "Trả lời lại CHỈ bằng một JSON object đúng schema."},
             ]
-            retry = self.client.messages.create(model=model, **{**params, "messages": retry_messages})
+            retry = self._anthropic(model).messages.create(model=model, **{**params, "messages": retry_messages})
             try:
                 retry.parsed_output = _parse_json(retry, output_format) if retry.stop_reason == "end_turn" else None
             except (ValueError, ValidationError):
@@ -169,10 +194,11 @@ class LLMGateway:
             return retry
         return response
 
-    def create(self, agent: str, **params):
-        """Gọi Claude cho `agent`. Lỗi hạ tầng ở model chính thì thử LLM_FALLBACK_MODEL một lần."""
-        _check_budget(agent)
-        models = [LLM_MODEL] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else [])
+    def create(self, agent: str, model: str | None = None, **params):
+        """Gọi LLM cho `agent` bằng `model` (người dùng chọn) hoặc model_for(agent). Lỗi hạ tầng ở model chính thì
+        thử LLM_FALLBACK_MODEL một lần."""
+        primary = model or model_for(agent)
+        models = _budget_models(agent, [primary] + ([LLM_FALLBACK_MODEL] if LLM_FALLBACK_MODEL else []))
         for index, model in enumerate(models):
             t0 = time.perf_counter()
             with tracer.start_as_current_span("llm.call") as span:

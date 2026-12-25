@@ -1,0 +1,3 @@
+﻿case,company_ok,website,website_ok,check,check_ok,recommendation,completeness,accuracy,claims,seconds,urls,news,fresh,readiness,cost,error
+samsung_vn,True,https://www.samsung.com/vn/,True,calendar,True,needs_edit,1.0,1.0,21,87.7,13,7,7,4,0.0452,
+shopee_vn,True,https://shopee.vn,True,,,needs_edit,1.0,1.0,18,73.4,12,6,6,4,0.0347,
