@@ -48,13 +48,12 @@ def _where(where: dict | None) -> Filter | None:
     return Filter(must=[FieldCondition(key=k, match=MatchValue(value=v)) for k, v in where.items()]) if where else None
 
 
-def search_memory(query_vector: list[float], top_k: int = 5, where: dict | None = None) -> list[dict]:
+def search_memory(query_vector: list[float], top_k: int = 5) -> list[dict]:
     """Search memory by semantic similarity."""
     ensure_collection()
     results = _get_client().query_points(
         collection_name=MEMORY_COLLECTION,
         query=query_vector,
-        query_filter=_where(where),
         limit=top_k,
         with_payload=True,
     )

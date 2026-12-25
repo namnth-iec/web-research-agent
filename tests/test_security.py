@@ -125,8 +125,9 @@ def test_cost_meter_sums_calls_across_threads(monkeypatch):
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(chat, "SECURITY_LLM_CLASSIFIER", False)
     monkeypatch.setattr(server.app_db, "APP_DB_PATH", str(tmp_path / "app.db"))
+    monkeypatch.setattr(server, "APPROVAL_TOKEN", "t")
     server.chat_limiter._buckets.clear()
-    return TestClient(server.app)
+    return TestClient(server.app, headers={"X-Approval-Token": "t"})
 
 
 def test_chat_blocks_injection_without_calling_agent(client, monkeypatch):

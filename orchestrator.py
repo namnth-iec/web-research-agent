@@ -6,6 +6,7 @@ Email → lọc khách mới → (Web Research ‖ Company Info ‖ Calendar) �
 
 import contextvars
 import json
+import logging
 import re
 import time
 import uuid
@@ -26,6 +27,7 @@ from telemetry import approval_counter, pipeline_cost_usd, pipeline_duration_ms,
 
 SAMPLE_EMAILS = "data/sample_emails.json"
 FREE_MAIL = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "proton.me"}
+
 
 def submit(pool: ThreadPoolExecutor, fn, *args):
     """Chạy fn trong thread nhưng giữ OTel context để span con nằm dưới span cha."""
@@ -56,7 +58,8 @@ def load_sample_emails(cases: list[str] | None = None) -> list[dict]:
 
 
 def _fetch_inbox(run_id: str) -> list[dict]:
-    result = A.call_tool("email", "fetch_new_emails", {"since_days": 1}, run_id)
+    # 7 ngày: máy tắt vài hôm hoặc email lỗi hôm trước vẫn được xử lý; claim_email chặn chạy trùng.
+    result = A.call_tool("email", "fetch_new_emails", {"since_days": 7}, run_id)
     if "error" in result:
         raise RuntimeError(f"Không đọc được hộp thư: {result['error']}")
     emails = result["result"]["emails"]
@@ -82,7 +85,8 @@ def process_email(email: dict, run_id: str, gateway: LLMGateway) -> dict:
             return {"status": "skipped", "reason": f"Không phải lead: {lead.skip_reason}"}
 
         domain = "" if email["from_domain"] in FREE_MAIL else email["from_domain"]
-        company_key = domain or _slug(lead.company_name)  # khóa memory/KB của công ty, approvals dùng lại khi duyệt
+        # Khóa memory/KB, approvals dùng lại khi duyệt. Hộp thư miễn phí: theo địa chỉ, vì tên công ty có thể trống hoặc trùng.
+        company_key = domain or email["from_email"].lower()
         crm = A.call_tool("company_info", "query_company", {"domain_or_name": domain or lead.company_name}, run_id)
         crm = crm.get("result", {"found": False})
         if crm.get("found") and crm["company"]["status"] == "customer":
@@ -174,13 +178,16 @@ def run_pipeline(trigger: str = "manual", emails: list[dict] | None = None, forc
                     out = process_email(email, run_id, gateway)
                     if not force:
                         app_db.finish_email(email["message_id"], out["status"], out.get("reason", ""))
-                    if from_inbox and email.get("uid"):
-                        mark_processed(email["uid"])
                 except Exception as e:  # một email lỗi không làm hỏng cả run
                     trace.get_current_span().record_exception(e)
                     if not force:
                         app_db.release_email(email["message_id"])
                     out = {"status": "error", "reason": f"{type(e).__name__}: {str(e)[:300]}"}
+                if from_inbox and out["status"] != "error":
+                    try:
+                        mark_processed(email["uid"])
+                    except Exception as e:  # đã xử lý xong: không nhả email ra, nếu không lần sau tạo briefing trùng
+                        logging.getLogger(__name__).warning("Không đánh dấu đã đọc được email %s: %s", email["uid"], e)
                 return {"message_id": email["message_id"], "from": email["from_email"], **out}
 
             with ThreadPoolExecutor(max_workers=PIPELINE_WORKERS) as pool:

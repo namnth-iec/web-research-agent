@@ -90,7 +90,10 @@ class Agent:
                     if getattr(response, "parsed_output", None) is None:
                         raise AgentError(f"Agent '{self.name}' không trả JSON hợp lệ")
                     return response.parsed_output
-                text ="\n".join(b.text for b in response.content if b.type == "text")
+                text = "\n".join(b.text for b in response.content if b.type == "text")
+                if not text.strip():  # tin rỗng nằm trong history thì API từ chối mọi lượt sau
+                    self.conversation_history.pop()
+                    raise AgentError(f"Agent '{self.name}' trả lời rỗng")
                 span.set_attribute("agent.llm_turns", turn)
                 span.set_attribute("agent.response_length", len(text))
                 return text

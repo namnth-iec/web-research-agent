@@ -41,7 +41,8 @@ def _write_pdf(markdown: str, path: str):
         pdf.add_font("Body", style, file)
     pdf.set_font("Body", size=11)
     pdf.add_page()
-    pdf.write_html(mistletoe.markdown(markdown), font_family="Body")
+    # Bỏ backtick: fpdf vẽ <code> bằng Courier, font này không có chữ tiếng Việt nên cả lệnh xuất bị lỗi.
+    pdf.write_html(mistletoe.markdown(markdown.replace("`", "")), font_family="Body")
     pdf.output(path)
 
 

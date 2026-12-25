@@ -14,4 +14,4 @@ foreach ($svc in "tunnel-app", "tunnel-grafana") {
     }
     Write-Host ("{0,-15} -> {1}" -f $svc, $(if ($url) { $url } else { "chua co URL, xem: docker compose logs $svc" }))
 }
-Write-Host "App: mo <link app>/briefings, nhap APPROVAL_TOKEN de chay pipeline va duyet."
+Write-Host "App: mo <link app>/briefings, nhap APPROVAL_TOKEN de chat, chay pipeline va duyet."

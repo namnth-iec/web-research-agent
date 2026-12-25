@@ -84,7 +84,8 @@ class ChatRequest(BaseModel):
     # Bắt buộc, không có mặc định: mọi client quên gửi sẽ dùng chung lịch sử "default" và đọc được ngữ cảnh của nhau.
     session_id: str = Field(min_length=1, max_length=100)
     # Classifier chỉ đọc 4000 ký tự đầu: câu dài hơn sẽ giấu được lệnh ở cuối (và tốn token).
-    message: str = Field(max_length=4000)
+    # pattern: tin chỉ có khoảng trắng bị API LLM từ chối, lưu lại thì các lượt sau cũng lỗi theo.
+    message: str = Field(max_length=4000, pattern=r"\S")
     model: str | None = Field(None, max_length=100)  # một trong chat_models(); trống = model mặc định của chat
 
 
@@ -108,6 +109,16 @@ class FeedbackRequest(BaseModel):
 
 # ---- API Endpoints ----
 
+def require_token(x_approval_token: str | None = Header(None)):
+    """Chat (đọc được lịch, CRM, Drive, KB) và briefing đều chạm dữ liệu khách, briefing còn gửi được email: bắt buộc
+    token. Chỉ nhận qua header: token trong URL sẽ nằm trong access log và span OTel (http.url)."""
+    if not APPROVAL_TOKEN:
+        raise HTTPException(503, "Chưa cấu hình APPROVAL_TOKEN trong .env")
+    given = x_approval_token or ""
+    if not secrets.compare_digest(given.encode(), APPROVAL_TOKEN.encode()):
+        raise HTTPException(401, "Sai hoặc thiếu approval token")
+
+
 # Tên và mô tả trong menu chọn model của ô chat; model không có ở đây thì hiện nguyên tên.
 MODEL_INFO = {
     "deepseek-flash": ("DeepSeek Flash", "DeepSeek · nhanh, giá rẻ"),
@@ -127,7 +138,7 @@ def list_chat_models():
     return {"default": model_for("chat"), "models": models}
 
 
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(require_token)])
 def chat(req: ChatRequest, request: Request):
     check_rate(chat_limiter, client_ip(request), "chat")
     if req.model and req.model not in chat_models():
@@ -172,7 +183,7 @@ def chat_feedback(req: FeedbackRequest):
     return {"rating": req.rating}
 
 
-@app.post("/api/upload")
+@app.post("/api/upload", dependencies=[Depends(require_token)])
 async def upload(request: Request, x_session_id: str = Header(min_length=1, max_length=100),
                  x_filename: str = Header(min_length=1, max_length=2500)):
     """Body là nội dung file. Lưu phần chữ theo session; các câu hỏi sau trong session đều thấy file.
@@ -212,16 +223,6 @@ def health():
 
 
 # ---- Briefing pipeline + Human Approval ----
-
-def require_token(x_approval_token: str | None = Header(None)):
-    """Endpoint briefing chứa dữ liệu khách và có quyền gửi email: bắt buộc token.
-    Chỉ nhận qua header: token trong URL sẽ nằm trong access log và span OTel (http.url)."""
-    if not APPROVAL_TOKEN:
-        raise HTTPException(503, "Chưa cấu hình APPROVAL_TOKEN trong .env")
-    given = x_approval_token or ""
-    if not secrets.compare_digest(given.encode(), APPROVAL_TOKEN.encode()):
-        raise HTTPException(401, "Sai hoặc thiếu approval token")
-
 
 @app.get("/api/audit", dependencies=[Depends(require_token)])
 def get_audit():

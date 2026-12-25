@@ -67,12 +67,14 @@ def test_company_lookup():
     assert bosch["company"]["status"] == "prospect" and bosch["contacts"]
     assert company_db.query_company("Samsung")["company"]["domain"] == "samsung.com"
     assert company_db.query_company("fpt.com") == {"found": False, "query": "fpt.com"}
+    assert company_db.query_company(" ")["found"] is False  # khách Gmail không ghi tên công ty: không phải khách cũ
+    assert company_db.query_company("a")["found"] is False
     assert company_db.query_company("x' OR '1'='1")["found"] is False
 
 
 def test_export_report_vietnamese(tmp_path):
     reg = ToolRegistry([export_report_tool])
-    md = "# Briefing Vinamilk\n\n## Tin gần đây\n- **Mở rộng** nhà máy ([nguồn](https://example.com))\n1. Điểm lưu ý"
+    md = "# Briefing Vinamilk\n\n## Tin gần đây\n- **Mở rộng** nhà máy ([nguồn](https://example.com))\n1. Điểm lưu ý `mã số thuế`"
     files = reg.call("export_report", {"markdown": md, "name": "../../evil"}, api_key="sk-report")["result"]["files"]
     root = os.path.realpath(tmp_path / "reports")
     for path in files.values():

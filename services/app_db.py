@@ -47,6 +47,14 @@ def _conn() -> sqlite3.Connection:
     return conn
 
 
+# Dòng 'processing' / 'executing' cũ hơn mức này là của tiến trình đã tắt giữa chừng: cho nhận lại.
+_STALE = timedelta(hours=1)
+
+
+def _stale_before() -> str:
+    return (datetime.now() - _STALE).isoformat(timespec="seconds")
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -88,8 +96,9 @@ def list_runs(limit: int = 20) -> list[dict]:
 def claim_email(message_id: str, run_id: str) -> bool:
     """Đánh dấu email đang xử lý; False nếu email đã được run khác nhận (job 8h và nút Run now không chạy trùng)."""
     with closing(_conn()) as c, c:
-        cur = c.execute("INSERT OR IGNORE INTO processed_emails VALUES (?, ?, 'processing', '', ?)",
-                        (message_id, run_id, _now()))
+        cur = c.execute("INSERT INTO processed_emails VALUES (?, ?, 'processing', '', ?) "
+                        "ON CONFLICT (message_id) DO UPDATE SET run_id = excluded.run_id, processed_at = excluded.processed_at "
+                        "WHERE status = 'processing' AND processed_at < ?", (message_id, run_id, _now(), _stale_before()))
         return cur.rowcount == 1
 
 
@@ -122,14 +131,17 @@ def list_approvals(status: str | None = None, limit: int = 50) -> list[dict]:
         if status:
             rows = c.execute("SELECT * FROM approvals WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
         else:
-            rows = c.execute("SELECT * FROM approvals ORDER BY id DESC LIMIT ?", (limit,))
+            rows = c.execute("SELECT * FROM approvals ORDER BY status IN ('pending', 'executing') DESC, id DESC LIMIT ?", (limit,))
         return [_row(r) for r in rows]
 
 
 def claim_approval(approval_id: int) -> bool:
-    """pending -> executing một cách nguyên tử: bấm Approve 2 lần (hoặc 2 tab) không gửi email 2 lần."""
+    """pending -> executing một cách nguyên tử: bấm Approve 2 lần (hoặc 2 tab) không gửi email 2 lần.
+    Duyệt có lỗi, hoặc app tắt giữa lúc duyệt, thì được nhận lại để làm nốt."""
     with closing(_conn()) as c, c:
-        cur = c.execute("UPDATE approvals SET status = 'executing' WHERE id = ? AND status = 'pending'", (approval_id,))
+        cur = c.execute("UPDATE approvals SET status = 'executing', decided_at = ? WHERE id = ? AND "
+                        "(status IN ('pending', 'approved_with_errors') OR (status = 'executing' AND decided_at < ?))",
+                        (_now(), approval_id, _stale_before()))
         return cur.rowcount == 1
 
 

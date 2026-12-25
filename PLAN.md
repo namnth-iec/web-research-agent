@@ -424,7 +424,7 @@ LLM-judge không chấm bằng chính câu trả lời mà không có nguồn. K
    - `server.py` đang nghe `127.0.0.1` (chống giả `CF-Connecting-IP`). Trong container phải chạy `uvicorn server:app --host 0.0.0.0 --port 9004` và **không** publish 9004 ra ngoài (chỉ cloudflared trong cùng network gọi vào)
 2. **Hardening trước khi public:**
    - Grafana: `GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer` (hiện đang là **Admin**), bật form đăng nhập cho admin
-   - Endpoint approval bắt buộc `X-Approval-Token`
+   - Endpoint approval bắt buộc `X-Approval-Token`; chat và upload cũng vậy (25/12), vì chat đọc được lịch, CRM, Drive, KB
    - Chỉ public 2 cổng: app và Grafana. Prometheus, Tempo, Collector, Qdrant không public
 3. `cloudflared`: 2 quick tunnel (app :9004, Grafana :3300 trên host; host 3000 nhường cho app khác), lệnh theo Phase 0 (đã kiểm chứng ở bước 10 của Phase 1). Thêm `start-demo.ps1` in ra 2 URL.
    - Rủi ro: URL đổi mỗi lần khởi động lại; demo day phải bật trước và cập nhật link trong slide

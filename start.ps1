@@ -97,11 +97,5 @@ Write-Host "  Agent API  -> " -NoNewline; Write-Host "http://localhost:9004" -Fo
 # --------------------------------------------------
 Section "6. Starting AI Agent server (port 9004)"
 
-Get-Content ".env" | ForEach-Object {
-    if ($_ -match "^\s*([^#=][^=]*)=(.*)$") {
-        [System.Environment]::SetEnvironmentVariable($Matches[1].Trim(), $Matches[2].Trim(), "Process")
-    }
-}
-
 Info "Starting server..."
 & python server.py

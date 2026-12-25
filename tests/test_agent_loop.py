@@ -81,6 +81,14 @@ def test_max_tokens_raises_and_keeps_history_valid():
     assert agent.conversation_history[-1]["role"] == "user"
 
 
+def test_empty_answer_raises_and_is_not_kept_in_history():
+    # API từ chối tin rỗng: giữ lại thì mọi câu sau trong cuộc chat đều lỗi
+    agent, _ = make_agent(reply("end_turn", text(" ")))
+    with pytest.raises(AgentError, match="rỗng"):
+        agent.run("hi")
+    assert agent.conversation_history[-1]["role"] == "user"
+
+
 def test_stops_after_max_turns():
     agent, calls = make_agent(reply("tool_use", tool_use("echo", {"text": "a"})))
     with pytest.raises(AgentError, match="vượt"):

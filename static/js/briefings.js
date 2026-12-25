@@ -22,8 +22,7 @@ function ask({ title, text = '', input = null, ok, danger = false }) {
   return new Promise((resolve) => d.addEventListener('close',
     () => resolve(d.returnValue === 'ok' ? $('askInput').value.trim() : null), { once: true }));
 }
-let token = '';
-try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
+let token = savedToken();
 $('token').value = token;
 const tempo = (traceId) => GRAFANA + '/explore?left=' + encodeURIComponent(JSON.stringify(
   { datasource: 'tempo', queries: [{ refId: 'A', queryType: 'traceql', query: traceId }] }));
@@ -132,7 +131,7 @@ async function loadRuns() {
     $('runs').innerHTML = runs.slice(0, 6).map((r) => {
       const s = r.summary || {}, out = s.outcomes || [], err = out.find((o) => o.status === 'error');
       const count = out.reduce((m, o) => (m[o.status] = (m[o.status] || 0) + 1, m), {});
-      return `<div class="run"><a href="${tempo(r.trace_id)}" target="_blank" rel="noopener">${esc(r.id.slice(0, 8))}</a>
+      return `<div class="run">${LOCAL ? `<a href="${tempo(r.trace_id)}" target="_blank" rel="noopener">${esc(r.id.slice(0, 8))}</a>` : esc(r.id.slice(0, 8))}
         <span class="${RUN[r.status] || ''}">${esc(r.status)}</span> · ${esc(r.trigger)} · ${stamp(r.started_at, true)}${s.duration_s ? ' · ' + s.duration_s + 's' : ''}
         <div>${Object.entries(count).map(([k, v]) => `${esc(k)}: ${v}`).join(', ')}</div>
         ${err ? `<div class="bad">${esc(err.reason)}</div>` : ''}</div>`;
@@ -171,7 +170,7 @@ function pipeline(a) {
     ${steps.map(([name, cls, note]) => step(name, cls, note)).join('<span class="sep" aria-hidden="true"></span>')}
     <span class="end">
       ${p.injected === undefined ? '' : step('Security', p.injected ? 'bad' : 'ok', p.injected ? 'có câu ra lệnh cho AI' : 'sạch')}
-      ${a.trace_id ? `<a href="${tempo(a.trace_id)}" target="_blank" rel="noopener">Trace ${esc(a.run_id.slice(0, 8))} ↗</a>` : ''}
+      ${LOCAL && a.trace_id ? `<a href="${tempo(a.trace_id)}" target="_blank" rel="noopener">Trace ${esc(a.run_id.slice(0, 8))} ↗</a>` : ''}
     </span></div>`;
 }
 
@@ -207,14 +206,19 @@ function issueCards(g) {
     || '<section class="card"><h3 class="ok">Không phát hiện vấn đề</h3></section>';
 }
 
-function actionBar(g, rv) {
-  const send = !g.block.length && rv.recommendation !== 'reject';
+// Duyệt có lỗi, hoặc app tắt giữa lúc duyệt hơn 1 giờ (khớp _STALE ở app_db.py): cho làm lại phần chưa xong
+const canRetry = (a) => a.status === 'approved_with_errors'
+  || (a.status === 'executing' && Date.now() - new Date(a.decided_at) > 3600e3);
+function actionBar(a, g, rv) {
+  const done = (k) => a.result?.[k] && !a.result[k].error, retry = a.status !== 'pending';
+  const send = !done('send_email') && (retry ? !!a.result?.send_email : !g.block.length && rv.recommendation !== 'reject');
+  const kb = !(done('save_kb') && done('remember')) && (!retry || !!a.result?.save_kb);
   return `<footer class="actions">
     <label><input type="checkbox" id="send" ${send ? 'checked' : ''} onchange="approveLabel()"> Gửi email cho team</label>
-    <label><input type="checkbox" id="kb" checked onchange="approveLabel()"> Lưu Knowledge Base</label>
+    <label><input type="checkbox" id="kb" ${kb ? 'checked' : ''} onchange="approveLabel()"> Lưu Knowledge Base</label>
     <input id="note" placeholder="Ghi chú cho team (tuỳ chọn)" aria-label="Ghi chú cho team">
     <button id="editBtn" onclick="toggleEdit()">Sửa</button>
-    <button class="danger" onclick="decideItem('reject')">Từ chối…</button>
+    ${retry ? '' : `<button class="danger" onclick="decideItem('reject')">Từ chối…</button>`}
     <button class="primary" id="approveBtn" onclick="decideItem('approve')"></button></footer>`;
 }
 function approveLabel() {
@@ -224,7 +228,7 @@ function approveLabel() {
 
 function resultBar(a) {
   const [label, cls] = STATUS[a.status] || [a.status, ''], r = a.result || {};
-  const parts = Object.entries({ send_email: 'Email cho team', save_kb: 'Knowledge Base', remember: 'Memory' })
+  const parts = Object.entries({ export: 'Xuất file', send_email: 'Email cho team', save_kb: 'Knowledge Base', remember: 'Memory' })
     .filter(([k]) => r[k]).map(([k, name]) => `${name}: ${r[k].error
       ? `<span class="bad">lỗi: ${esc(String(r[k].error).slice(0, 120))}</span>` : '<span class="ok">xong</span>'}`);
   if (r.edited) parts.push('đã sửa trước khi duyệt');
@@ -253,8 +257,8 @@ async function show(id) {
     ${pipeline(a)}
     <div class="cols"><div>${senderCard(a)}<div id="preview" class="doc"></div><textarea id="editor" hidden>${esc(p.markdown)}</textarea></div>
       <div>${meetingCard(p)}${issueCards(g)}</div></div></div>
-    ${a.status === 'pending' ? actionBar(g, rv) : resultBar(a)}`;
-  if (a.status === 'pending') approveLabel();
+    ${a.status === 'pending' ? '' : resultBar(a)}${a.status === 'pending' || canRetry(a) ? actionBar(a, g, rv) : ''}`;
+  if ($('approveBtn')) approveLabel();
   renderPreview();
 }
 

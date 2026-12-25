@@ -23,7 +23,7 @@ _SECRET_PATTERNS = [
     re.compile(r"tvly-[A-Za-z0-9_\-]{10,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
-SECRET_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TAVILY_API_KEY", "GMAIL_APP_PASSWORD", "APPROVAL_TOKEN")
+SECRET_ENV = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "TAVILY_API_KEY", "GMAIL_APP_PASSWORD", "APPROVAL_TOKEN")
 
 
 def redact_secrets(text: str) -> tuple[str, list[str]]:

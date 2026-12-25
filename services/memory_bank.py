@@ -48,12 +48,9 @@ _locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 _locks_guard = threading.Lock()
 
 
-def recall(scope: str, query: str | None = None, top_k: int = 10) -> list[dict]:
-    """Fact của một scope; có query thì xếp theo độ giống, không thì trả hết."""
-    where = {"category": CATEGORY, "scope": scope}
-    if query:
-        return vectorstore.search_memory(embedding.embed_query(query), top_k, where)
-    return vectorstore.list_all_memories(MAX_FACTS, where)
+def recall(scope: str) -> list[dict]:
+    """Mọi fact của một scope."""
+    return vectorstore.list_all_memories(MAX_FACTS, {"category": CATEGORY, "scope": scope})
 
 
 def remember(scope: str, text: str, source: str, gateway=None) -> list[dict]:

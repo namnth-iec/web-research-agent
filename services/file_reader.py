@@ -6,6 +6,7 @@ import os
 import tempfile
 import zipfile
 from markitdown import MarkItDown
+from markitdown.converters import ZipConverter
 
 MAX_CHARS = 15000
 UPLOAD_TYPES = (".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md")
@@ -17,7 +18,14 @@ def read_file(file_path: str) -> dict:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: '{file_path}'")
 
+    if zipfile.is_zipfile(file_path):  # docx/xlsx/pptx là zip: file nhỏ có thể bung ra hàng GB làm cạn RAM
+        with zipfile.ZipFile(file_path) as z:
+            if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED_BYTES:
+                raise ValueError("File giải nén ra quá lớn")
+
     md = MarkItDown()
+    # Bỏ bộ đọc .zip: nó mở tiếp zip lồng bên trong, vượt qua giới hạn kích thước ở trên.
+    md._converters = [c for c in md._converters if not isinstance(c.converter, ZipConverter)]
     result = md.convert(file_path)
     text = result.text_content
 
@@ -40,10 +48,6 @@ def read_upload(filename: str, data: bytes) -> str:
         with open(path, "wb") as f:
             f.write(data)
         try:
-            if zipfile.is_zipfile(path):  # docx/xlsx/pptx là zip: file nhỏ có thể bung ra hàng GB làm cạn RAM
-                with zipfile.ZipFile(path) as z:
-                    if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED_BYTES:
-                        raise ValueError("File giải nén ra quá lớn")
             text = read_file(path)["content"].strip()
         except ValueError:
             raise

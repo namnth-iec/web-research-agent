@@ -18,20 +18,37 @@ TOKEN = "test-approval-token"
 
 
 @pytest.fixture
-def client(monkeypatch):
+def anonymous(monkeypatch):
     monkeypatch.setattr(server, "APPROVAL_TOKEN", TOKEN)
     return TestClient(server.app)  # không dùng `with`: lifespan (scheduler) không chạy
 
 
-def test_audit_log_needs_token(client):
-    assert client.get("/api/audit").status_code == 401
-    assert client.get("/api/audit", headers={"X-Approval-Token": "sai"}).status_code == 401
-    assert client.get("/api/audit", headers={"X-Approval-Token": TOKEN}).status_code == 200
+@pytest.fixture
+def client(anonymous):
+    anonymous.headers["X-Approval-Token"] = TOKEN
+    return anonymous
 
 
-def test_token_in_url_is_rejected(client):
+def test_audit_log_needs_token(anonymous):
+    assert anonymous.get("/api/audit").status_code == 401
+    assert anonymous.get("/api/audit", headers={"X-Approval-Token": "sai"}).status_code == 401
+    assert anonymous.get("/api/audit", headers={"X-Approval-Token": TOKEN}).status_code == 200
+
+
+def test_chat_needs_token(anonymous, monkeypatch):
+    # Chat đọc được lịch, CRM, Drive và briefing đã duyệt: người lạ có link demo không được hỏi
+    monkeypatch.setattr("agent.Agent.run", lambda self, message: pytest.fail("không được gọi agent"))
+    assert anonymous.post("/api/chat", json={"session_id": "s", "message": "hi"}).status_code == 401
+    assert anonymous.post("/api/upload", content=b"x", headers={"X-Session-Id": "s", "X-Filename": "a.txt"}).status_code == 401
+
+
+def test_blank_message_is_rejected(client):
+    assert client.post("/api/chat", json={"session_id": "s", "message": " \n"}).status_code == 422
+
+
+def test_token_in_url_is_rejected(anonymous):
     # ?token= bị ghi vào access log và span OTel, nên server không nhận nữa
-    assert client.get(f"/api/approvals/1/file/pdf?token={TOKEN}").status_code == 401
+    assert anonymous.get(f"/api/approvals/1/file/pdf?token={TOKEN}").status_code == 401
 
 
 def test_clear_accepts_session_id_only(client):

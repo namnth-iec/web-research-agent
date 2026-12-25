@@ -8,6 +8,7 @@ Tool Registry - 6-step pipeline:
 6. Execute Tool
 """
 
+import threading
 import time
 import json
 from collections import deque
@@ -132,26 +133,28 @@ class RateLimiter:
         self.max_calls = max_calls
         self.window_seconds = window_seconds
         self._buckets: dict[str, list[float]] = {}
+        self._lock = threading.Lock()  # nhiều request đọc-rồi-ghi cùng lúc sẽ lọt quá giới hạn
 
     def check(self, user_id: str) -> bool:
-        now = time.time()
-        if user_id not in self._buckets:
-            self._buckets[user_id] = []
+        with self._lock:
+            now = time.time()
+            if user_id not in self._buckets:
+                self._buckets[user_id] = []
 
-        self._buckets[user_id] = [
-            t for t in self._buckets[user_id]
-            if now - t < self.window_seconds
-        ]
+            self._buckets[user_id] = [
+                t for t in self._buckets[user_id]
+                if now - t < self.window_seconds
+            ]
 
-        if len(self._buckets[user_id]) >= self.max_calls:
-            remaining = self.window_seconds - (now - self._buckets[user_id][0])
-            raise RuntimeError(
-                f"[RATE LIMIT] User '{user_id}' exceeded {self.max_calls} calls "
-                f"per {self.window_seconds}s. Retry in {remaining:.0f}s"
-            )
+            if len(self._buckets[user_id]) >= self.max_calls:
+                remaining = self.window_seconds - (now - self._buckets[user_id][0])
+                raise RuntimeError(
+                    f"[RATE LIMIT] User '{user_id}' exceeded {self.max_calls} calls "
+                    f"per {self.window_seconds}s. Retry in {remaining:.0f}s"
+                )
 
-        self._buckets[user_id].append(now)
-        remaining = self.max_calls - len(self._buckets[user_id])
+            self._buckets[user_id].append(now)
+            remaining = self.max_calls - len(self._buckets[user_id])
         print(f"  [Step 4] Rate Limit OK - {remaining}/{self.max_calls} remaining")
         return True
 
@@ -296,4 +299,4 @@ class ToolRegistry:
                 return {"error": error_msg}
 
     def get_audit_log(self) -> list[dict]:
-        return AUDIT_LOG
+        return list(AUDIT_LOG)  # bản chụp: thread khác ghi thêm lúc đang duyệt deque sẽ gây RuntimeError

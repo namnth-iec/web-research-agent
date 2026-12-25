@@ -92,16 +92,16 @@ save_to_kb_tool = ToolDefinition(
 # Tool 3 + 4: MEMORY BANK (fact theo công ty, gộp/sửa/xóa khi có briefing mới đã duyệt)
 # ============================================================
 
-def recall_memories(scope: str, query: str = "") -> dict:
-    return {"scope": scope, "facts": [m["text"] for m in memory_bank.recall(scope, query or None)]}
+def recall_memories(scope: str) -> dict:
+    return {"scope": scope, "facts": [m["text"] for m in memory_bank.recall(scope)]}
 
 
 recall_memories_tool = ToolDefinition(
     name="recall_memories",
-    description="Facts remembered about one company (scope = its email domain), optionally ranked by a query.",
+    description="Facts remembered about one company (scope = its email domain, or the sender address for free mail).",
     input_schema={
         "type": "object",
-        "properties": {"scope": {"type": "string"}, "query": {"type": "string"}},
+        "properties": {"scope": {"type": "string"}},
         "required": ["scope"],
     },
     required_scopes=["memory:read"],

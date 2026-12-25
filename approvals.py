@@ -13,10 +13,13 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
     item = app_db.get_approval(approval_id)
     if not item:
         raise KeyError(f"Không có approval {approval_id}")
+    if decision != "approve" and item["status"] != "pending":
+        raise ValueError(f"Approval {approval_id} đã được duyệt, không từ chối được nữa")
     if not app_db.claim_approval(approval_id):
         raise ValueError(f"Approval {approval_id} đã được xử lý (status={item['status']})")
     payload = item["payload"]
-    result = {}
+    # Duyệt lại sau lỗi: giữ kết quả các bước đã xong, chỉ bước lỗi mới phải làm lại.
+    result = {k: v for k, v in (item.get("result") or {}).items() if not (isinstance(v, dict) and "error" in v)}
     with tracer.start_as_current_span("approval.execute") as span:
         span.set_attribute("approval.id", approval_id)
         span.set_attribute("approval.decision", decision)
@@ -25,12 +28,16 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
             approval_counter.add(1, {"status": "rejected"})
             return {"status": "rejected"}
 
-        if edited_markdown and edited_markdown != payload["markdown"]:
+        edited = edited_markdown and edited_markdown != payload["markdown"]
+        if edited:
             payload["markdown"], _ = sanitize_output(edited_markdown)
             result["edited"] = True
+        if edited or not payload["files"]:
             out = call_tool(EXECUTOR, "export_report", {"markdown": payload["markdown"],
                                                         "name": f"{item['run_id'][:8]}_{approval_id}_edited"})
-            payload["files"] = out.get("result", {}).get("files", payload["files"])
+            payload["files"] = out.get("result", {}).get("files", {})  # lỗi thì thà thiếu file còn hơn gửi bản cũ
+            if "error" in out:
+                result["export"] = out
 
         if send_email:
             attachments = [p for fmt, p in payload["files"].items() if fmt in ("docx", "pdf")]
@@ -42,7 +49,7 @@ def decide(approval_id: int, decision: str, send_email: bool = True, save_kb: bo
                 "attachments": attachments,
             })
         if save_kb:
-            key = item["domain"]  # khóa công ty do orchestrator tính (domain, hoặc slug tên khi khách dùng Gmail)
+            key = item["domain"]  # khóa công ty do orchestrator tính (domain, hoặc địa chỉ email khi khách dùng Gmail)
             result["save_kb"] = call_tool(EXECUTOR, "save_to_kb", {
                 "company": item["company"], "domain": key, "markdown": payload["markdown"]})
             result["remember"] = call_tool(EXECUTOR, "remember_facts", {

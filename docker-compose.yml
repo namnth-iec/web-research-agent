@@ -92,7 +92,8 @@ services:
     build: .
     profiles: ["demo"]
     env_file: .env
-    environment:  # ghi đè giá trị localhost trong .env bằng tên service trong mạng compose
+    environment:  # TZ: date.today() trong prompt và ngân sách ngày theo giờ Việt Nam; còn lại ghi đè giá trị localhost trong .env bằng tên service trong mạng compose
+      - TZ=Asia/Ho_Chi_Minh
       - QDRANT_HOST=qdrant
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
       - GOOGLE_SERVICE_ACCOUNT_FILE=/app/credentials.json

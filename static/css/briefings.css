@@ -90,6 +90,7 @@ mark.doubt.block { text-decoration-color:var(--bad); }
 
 footer.actions { position:sticky; bottom:0; display:flex; align-items:center; gap:14px; flex-wrap:wrap;
                  padding:12px 40px; border-top:1px solid var(--line); background:var(--bg); font-size:14px; }
+footer.actions:has(+ footer.actions) { position:static; }  /* duyệt lại sau lỗi: kết quả lần trước nằm trên thanh nút */
 footer.actions #note { flex:1; min-width:200px; }
 
 /* Hộp thoại xác nhận và thông báo thay cho confirm/prompt/alert */

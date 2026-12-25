@@ -4,6 +4,7 @@ const newSessionId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b
 let SESSION_ID = newSessionId();
 let view = 0;  // số thứ tự màn hình đang xem, xem switchChat
 const API = '';
+const NEED_TOKEN = 'Cần approval token: mở trang Briefings, bấm nút cài đặt để nhập token rồi quay lại đây.';
 
 const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
 const ICON_THUMB = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/></svg>';
@@ -124,11 +125,12 @@ async function uploadFiles() {
         const f = pendingFiles[0];
         const res = await fetch(API + '/api/upload', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream', 'X-Session-Id': SESSION_ID, 'X-Filename': encodeURIComponent(f.name) },
+            headers: { 'Content-Type': 'application/octet-stream', 'X-Session-Id': SESSION_ID, 'X-Approval-Token': savedToken(), 'X-Filename': encodeURIComponent(f.name) },
             body: f
         });
         const data = await res.json();
         if (view !== sentFrom) return notes;
+        if (res.status === 401) throw new Error(NEED_TOKEN);
         if (!res.ok) throw new Error(`${f.name}: ${typeof data.detail === 'string' ? data.detail : 'không tải lên được'}`);
         if (data.truncated) notes.push(`${f.name} dài, agent chỉ đọc phần đầu`);
         if (data.flagged) notes.push(`${f.name} có câu giống lệnh dành cho AI, hãy kiểm tra kỹ câu trả lời`);
@@ -266,14 +268,14 @@ async function sendMessage() {
     try {
         const res = await fetch(API + '/api/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Approval-Token': savedToken() },
             body: JSON.stringify({ session_id: session, message, model: chatModel || null })
         });
         const data = await res.json();
         if (res.ok && !data.blocked) rememberChat(session, message);  // câu bị chặn không được lưu ở server
         if (view !== sentFrom) return;
         const served = modelOptions.find(m => m.id === data.model)?.label || data.model;
-        addBotMessage(data.response ?? data.detail, {
+        addBotMessage(res.status === 401 ? NEED_TOKEN : data.response ?? data.detail, {
             tools: data.tools_used || [], model: served, seconds: (performance.now() - t0) / 1000, error: !res.ok, id: data.message_id });
     } catch (err) {
         if (view === sentFrom) addBotMessage('Không kết nối được tới server: ' + err.message, { error: true });
@@ -416,11 +418,9 @@ async function toggleAudit() {
     body.textContent = 'Đang tải…';
     try {
         // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
-        let token = '';
-        try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
-        const res = await fetch(API + '/api/audit', { headers: { 'X-Approval-Token': token } });
+        const res = await fetch(API + '/api/audit', { headers: { 'X-Approval-Token': savedToken() } });
         if (!res.ok) {
-            body.textContent = 'Cần approval token: nhập token ở trang Briefings (nút cài đặt) rồi mở lại.';
+            body.textContent = NEED_TOKEN;
             return;
         }
         const data = await res.json();

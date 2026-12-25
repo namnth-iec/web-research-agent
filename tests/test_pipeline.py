@@ -11,7 +11,7 @@ from agents import schemas as S
 from llm_gateway import LLMGateway
 from registry import registry as registry_module
 from services import app_db, company_db, report_export
-from tools import calendar, email, memory, web
+from tools import calendar, email, memory, report, web
 
 REAL_URL = "https://news.example.vn/samsung-mo-rong"
 FAKE_URL = "https://fake.example/bia-dat"
@@ -73,7 +73,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(web.news_search_tool, "handler",
                         lambda query, max_results=5: {"results": [{"title": "Tin", "url": REAL_URL}]})
     monkeypatch.setattr(calendar.list_events_tool, "handler", lambda days_ahead=14, query=None: {"events": []})
-    monkeypatch.setattr(memory.recall_memories_tool, "handler", lambda scope, query="": {"facts": []})
+    monkeypatch.setattr(memory.recall_memories_tool, "handler", lambda scope: {"facts": []})
     sent, saved = [], []
     monkeypatch.setattr(email.send_email_tool, "handler", lambda **kw: sent.append(kw) or {"status": "sent"})
     monkeypatch.setattr(memory.save_to_kb_tool, "handler", lambda **kw: saved.append(kw) or {"status": "saved"})
@@ -156,6 +156,54 @@ def test_one_failing_email_does_not_break_run(env, monkeypatch):
     assert run["status"] == "done"
     # Email lỗi được nhả ra để lần sau thử lại
     assert app_db.claim_email("<bad.com>", "next-run")
+
+
+def test_mark_as_read_failure_does_not_duplicate_briefing(env, monkeypatch):
+    def imap_down(uid):
+        raise OSError("imap down")
+    monkeypatch.setattr(orchestrator, "_fetch_inbox", lambda run_id: [mail("samsung.com") | {"uid": "1"}])
+    monkeypatch.setattr(orchestrator, "mark_processed", imap_down)
+    runs = [orchestrator.run_pipeline(gateway=env.gateway) for _ in range(2)]
+    assert [r["outcomes"][0]["status"] for r in runs] == ["pending_approval", "duplicate"]
+
+
+def test_interrupted_work_can_be_claimed_again(env, monkeypatch):
+    approval = app_db.create_approval("r", "X", "x.com", {})
+    assert app_db.claim_email("<m>", "r1") and app_db.claim_approval(approval)
+    assert not app_db.claim_email("<m>", "r2") and not app_db.claim_approval(approval)  # đang chạy: không nhận trùng
+    monkeypatch.setattr(app_db, "_stale_before", lambda: "9999")  # coi như đã quá 1 giờ
+    assert app_db.claim_email("<m>", "r2") and app_db.claim_approval(approval)
+    app_db.finish_email("<m>", "skipped")
+    assert not app_db.claim_email("<m>", "r3")
+
+
+def test_failed_export_never_sends_old_files_and_can_be_retried(env, monkeypatch):
+    run = orchestrator.run_pipeline(emails=[mail("samsung.com")], gateway=env.gateway)
+    approval_id = run["outcomes"][0]["approval_id"]
+    export = report.export_report_tool.handler
+
+    def broken(**kw):
+        raise RuntimeError("font lỗi")
+    monkeypatch.setattr(report.export_report_tool, "handler", broken)
+    assert approvals.decide(approval_id, "approve", edited_markdown="# Bản sửa")["status"] == "approved_with_errors"
+    assert env.sent[0]["body_markdown"] == "# Bản sửa" and env.sent[0]["attachments"] == []
+
+    with pytest.raises(ValueError):  # email đã gửi: không từ chối được nữa
+        approvals.decide(approval_id, "reject")
+    monkeypatch.setattr(report.export_report_tool, "handler", export)
+    out = approvals.decide(approval_id, "approve", save_kb=False, edited_markdown="# Bản sửa")
+    assert out["status"] == "approved" and out["result"]["save_kb"] and len(env.sent[1]["attachments"]) == 2
+
+
+def test_pending_approvals_stay_visible_behind_newer_decided_ones(env):
+    first = app_db.create_approval("r", "Cũ", "a.com", {})
+    app_db.finish_approval(app_db.create_approval("r", "Mới", "b.com", {}), "approved", "", {}, {})
+    assert [a["id"] for a in app_db.list_approvals(limit=1)] == [first]
+
+
+def test_free_mail_leads_do_not_share_memory(env):
+    out = orchestrator.run_pipeline(emails=[mail("gmail.com")], gateway=env.gateway)["outcomes"][0]
+    assert app_db.get_approval(out["approval_id"])["domain"] == "a@gmail.com"
 
 
 def test_check_sources_keeps_at_most_3_news():
