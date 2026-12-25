@@ -160,6 +160,8 @@ class LLMGateway:
         if "output_format" in params and prompt_json:
             return self._invoke_prompt_json(model, params.pop("output_format"), params)
         client = self._anthropic(model)
+        if on_text := params.pop("on_text", None):
+            return self._invoke_stream(client, model, on_text, params)
         # Có output_format (Pydantic) thì dùng parse: SDK gộp schema vào output_config và trả parsed_output.
         method = "parse" if "output_format" in params else "create"
         if model in _SERVER_FALLBACK_MODELS:
@@ -167,6 +169,20 @@ class LLMGateway:
                 model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params
             )
         return getattr(client.messages, method)(model=model, **params)
+
+    def _invoke_stream(self, client, model: str, on_text, params: dict):
+        """Như create, nhưng gọi on_text(toàn bộ chữ đã sinh ở lượt này) mỗi khi có thêm chữ."""
+        if model in _SERVER_FALLBACK_MODELS:
+            manager = client.beta.messages.stream(
+                model=model, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params)
+        else:
+            manager = client.messages.stream(model=model, **params)
+        text = ""
+        with manager as stream:
+            for delta in stream.text_stream:
+                text += delta
+                on_text(text)
+            return stream.get_final_message()
 
     def _invoke_prompt_json(self, model: str, output_format, params: dict):
         """Provider không hỗ trợ output_config.format (vd DeepSeek): đưa schema vào system prompt, tự validate,

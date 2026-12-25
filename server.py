@@ -2,8 +2,10 @@
 FastAPI Server - Serves the Agent via HTTP API + HTML chat UI on port 9004.
 """
 
+import contextvars
 import json
 import os
+import queue
 import secrets
 import threading
 import traceback
@@ -16,7 +18,7 @@ import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -140,35 +142,67 @@ def list_chat_models():
     return {"default": model_for("chat"), "models": models}
 
 
-@app.post("/api/chat", dependencies=[Depends(require_token)])
-def chat(req: ChatRequest, request: Request):
+def _check_chat(req: ChatRequest, request: Request):
     check_rate(chat_limiter, client_ip(request), "chat")
     if req.model and req.model not in chat_models():
         raise HTTPException(400, f"Model '{req.model}' không có trong CHAT_MODELS")
+
+
+def _answer(req: ChatRequest, on_text=None) -> tuple[int, ChatResponse]:
+    """(HTTP status, câu trả lời). Dùng chung cho bản JSON và bản SSE."""
     try:
         # Mỗi lượt dựng agent mới từ DB (mẫu Đôla): restart không mất hội thoại, RAM không phình theo số session,
         # và chỉ gửi lại CHAT_HISTORY_MESSAGES tin text nên chi phí mỗi câu không tăng dần theo độ dài hội thoại.
         # Lịch sử là text thuần nên đổi model giữa hội thoại vẫn nối tiếp được.
         agent = build_chat_agent(req.model)
         agent.conversation_history = app_db.recent_chat(req.session_id, CHAT_HISTORY_MESSAGES)
-        response, verdict = guarded_chat(agent, req.message, app_db.chat_files(req.session_id))
+        response, verdict = guarded_chat(agent, req.message, app_db.chat_files(req.session_id), on_text)
         if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
-            return ChatResponse(response=response, blocked=True)
+            return 200, ChatResponse(response=response, blocked=True)
         message_id = app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS, agent.last_model or "")
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
-
-        return ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "",
-                            message_id=message_id)
+        return 200, ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "",
+                                 message_id=message_id)
     except BudgetExceeded as e:
-        return JSONResponse(status_code=429, content={"response": str(e), "tools_used": []})
+        return 429, ChatResponse(response=str(e))
     except Exception as e:
         # Không trả nguyên exception: message lỗi của SDK/HTTP có thể chứa URL, header hay dữ liệu nội bộ.
         traceback.print_exc()
-        return JSONResponse(
-            status_code=500,
-            content={"response": f"Lỗi hệ thống ({type(e).__name__}), vui lòng thử lại.", "tools_used": []},
-        )
+        return 500, ChatResponse(response=f"Lỗi hệ thống ({type(e).__name__}), vui lòng thử lại.")
+
+
+@app.post("/api/chat", dependencies=[Depends(require_token)])
+def chat(req: ChatRequest, request: Request):
+    _check_chat(req, request)
+    status, answer = _answer(req)
+    return JSONResponse(answer.model_dump(), status_code=status)
+
+
+@app.post("/api/chat/stream", dependencies=[Depends(require_token)])
+def chat_stream(req: ChatRequest, request: Request):
+    """SSE: nhiều event {"text": toàn bộ chữ tới lúc này}, rồi một event cuối {"status", ...ChatResponse}."""
+    _check_chat(req, request)
+    events = queue.Queue()
+
+    def work():
+        status, answer = _answer(req, lambda text: events.put({"text": text}))
+        events.put({"status": status, **answer.model_dump()})
+
+    # Thread riêng: người dùng đóng tab giữa chừng thì câu trả lời vẫn chạy xong và được lưu.
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
+
+    def stream():
+        event = {}
+        while "status" not in event:
+            try:
+                event = events.get(timeout=15)
+            except queue.Empty:
+                yield ": ping\n\n"  # tool chạy lâu: giữ kết nối qua proxy
+                continue
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/chat/history")

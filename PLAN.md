@@ -148,7 +148,7 @@ Kiểm chứng ngày 20/11/2026 bằng docs chính thức; chưa chạy thử li
 - Qdrant: `client.search/recommend/search_batch/upload_records/add/query` (đã bị xóa).
 - fpdf2: dùng font core cho tiếng Việt.
 - APScheduler: dùng tên của bản 4.x (`Scheduler`, `add_schedule`); chạy nhiều worker uvicorn.
-- UI dùng SSE/streaming (không chạy được qua quick tunnel). Giữ kiểu fetch JSON như hiện tại.
+- Dựa hẳn vào SSE: quick tunnel không hỗ trợ, có thể dồn chữ lại tới cuối. Chat dùng SSE (`/api/chat/stream`) nên event cuối luôn mang đủ câu trả lời; `/api/chat` (JSON) vẫn giữ.
 
 ---
 

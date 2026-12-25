@@ -60,7 +60,6 @@ body.empty .suggest { display:flex; }
 .composer textarea { flex:1; min-width:0; border:0; outline:none; resize:none; background:transparent; padding:10px 6px; max-height:200px; }
 .composer textarea::placeholder { color:var(--muted); }
 .send-btn { display:grid; place-items:center; flex:none; width:44px; height:44px; border:0; border-radius:50%; background:var(--accent); color:var(--on-accent); }
-.send-btn:disabled { opacity:.4; cursor:default; }
 .add-picker { position:relative; flex:none; }
 .add-btn { display:grid; place-items:center; width:44px; height:44px; border:0; border-radius:50%; background:transparent; }
 .add-btn:hover, .add-btn[aria-expanded="true"] { background:var(--raised); }

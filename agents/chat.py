@@ -1,5 +1,6 @@
 """Chat agent cho /api/chat và CLI, bọc trong Security Harness (lọc input, che secret ở output)."""
 
+import time
 from datetime import date
 
 from agent import Agent
@@ -38,8 +39,27 @@ def build_chat_agent(model: str | None = None) -> Agent:
     return Agent("chat", prompt, tools, model=model)
 
 
-def guarded_chat(agent: Agent, message: str, files: dict[str, str] | None = None) -> tuple[str, Verdict]:
+# Phần cuối câu trả lời chưa gửi khi stream: dài hơn mọi API key, nên key đang viết dở không lộ ra trước khi bị che.
+STREAM_HOLDBACK = 200
+
+
+def _safe_stream(send):
+    """Gửi bản đã lọc của toàn bộ chữ, không gửi từng mẩu: secret/ảnh nằm vắt qua hai mẩu vẫn bị che."""
+    last = 0.0
+
+    def on_text(text: str):
+        nonlocal last
+        if time.monotonic() - last < 0.1:
+            return
+        last = time.monotonic()
+        if safe := sanitize_output(text)[0][:-STREAM_HOLDBACK]:
+            send(safe)
+    return on_text
+
+
+def guarded_chat(agent: Agent, message: str, files: dict[str, str] | None = None, on_text=None) -> tuple[str, Verdict]:
     """Security Harness cho một câu chat: lọc input → agent → che secret ở output.
+    on_text: nhận câu trả lời đang viết dở (đã lọc); giá trị trả về mới là bản đầy đủ.
     Câu bị chặn không vào history và không gọi chat agent."""
     with tracer.start_as_current_span("security.check") as span:
         verdict = check_text(message, "chat", agent.gateway, use_llm=SECURITY_LLM_CLASSIFIER)
@@ -48,5 +68,7 @@ def guarded_chat(agent: Agent, message: str, files: dict[str, str] | None = None
     if verdict.blocked:
         return REFUSAL, verdict
     attached = "".join(untrusted("uploaded_file", f"[{name}]\n{text}") + "\n\n" for name, text in (files or {}).items())
+    if on_text:
+        agent.on_text = _safe_stream(on_text)
     answer, _ = sanitize_output(agent.run(attached + message))
     return answer, verdict

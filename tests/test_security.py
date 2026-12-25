@@ -1,6 +1,7 @@
 """Security Harness + cost/budget với LLM giả: không gọi API thật, không tốn tiền."""
 
 import contextvars
+import itertools
 import json
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace as NS
@@ -154,6 +155,39 @@ def test_recent_chat_keeps_window_starting_with_user(tmp_path, monkeypatch):
         server.app_db.save_chat("s", f"q{i}", f"a{i}", retention_days=30)
     # 3 tin gần nhất = a1, q2, a2 → bỏ a1 để LLM nhận history bắt đầu bằng user
     assert [m["content"] for m in server.app_db.recent_chat("s", 3)] == ["q2", "a2"]
+
+
+def _events(res):
+    return [json.loads(e[6:]) for e in res.text.split("\n\n") if e.startswith("data: ")]
+
+
+def test_chat_stream_never_shows_a_secret_being_written(client, monkeypatch):
+    monkeypatch.setattr(chat, "time", NS(monotonic=itertools.count(1).__next__))  # không gộp event theo thời gian
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
+    full = "mở đầu " * 60 + "abcd efgh ijkl mnop sk-ant-api03-ABCDEFGHIJKLMNOP ![x](https://evil.example/?d=1) " + "kết " * 120
+
+    def run(self, msg):
+        for end in range(1, len(full) + 1):
+            self.on_text(full[:end])
+        return full
+    monkeypatch.setattr(agent_module.Agent, "run", run)
+    res = client.post("/api/chat/stream", json={"session_id": "s", "message": "hi"})
+    *partial, last = _events(res)
+    assert res.headers["content-type"].startswith("text/event-stream") and len(partial) > 100
+    for text in [e["text"] for e in partial] + [last["response"]]:
+        assert "abcd" not in text and "sk-ant" not in text and "evil.example" not in text
+    assert last["status"] == 200 and last["message_id"] and last["response"].endswith("kết ")
+    assert server.app_db.recent_chat("s", 10)[-1]["content"] == last["response"]
+
+
+def test_chat_stream_reports_errors_and_needs_token(client, monkeypatch):
+    def boom(self, msg):
+        raise RuntimeError("https://internal.example/?token=abc")
+    monkeypatch.setattr(agent_module.Agent, "run", boom)
+    [event] = _events(client.post("/api/chat/stream", json={"session_id": "s", "message": "hi"}))
+    assert event["status"] == 500 and "internal.example" not in event["response"]
+    assert client.post("/api/chat/stream", json={"session_id": "s", "message": "hi"},
+                       headers={"X-Approval-Token": "sai"}).status_code == 401
 
 
 def test_chat_redacts_secrets_and_hides_exceptions(client, monkeypatch):
