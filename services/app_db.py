@@ -32,6 +32,9 @@ CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, i
 CREATE TABLE IF NOT EXISTS chat_files (
     session_id TEXT, name TEXT, text TEXT, created_at TEXT, PRIMARY KEY (session_id, name)
 );
+CREATE TABLE IF NOT EXISTS chat_feedback (
+    message_id INTEGER PRIMARY KEY, session_id TEXT, model TEXT, rating INTEGER
+);
 CREATE TABLE IF NOT EXISTS llm_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL);
 """
 
@@ -146,30 +149,50 @@ def add_memory_revision(memory_id: str, scope: str, action: str, fact: str, prev
                   "VALUES (?, ?, ?, ?, ?, ?, ?)", (memory_id, scope, action, fact, previous, source, _now()))
 
 
-def recent_chat(session_id: str, limit: int) -> list[dict]:
-    """`limit` tin gần nhất (cũ trước) dạng message của LLM. Chỉ text: kết quả tool của lượt cũ không gửi lại."""
+def chat_log(session_id: str, limit: int) -> list[dict]:
+    """`limit` tin gần nhất (cũ trước), kèm id và đánh giá (1 like, -1 dislike, None chưa đánh giá)."""
     with closing(_conn()) as c:
-        rows = c.execute("SELECT role, text FROM chat_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
-                         (session_id, limit)).fetchall()
-    messages = [{"role": r["role"], "content": r["text"]} for r in reversed(rows)]
+        rows = c.execute("SELECT m.id, m.role, m.text AS content, f.rating FROM chat_messages m "
+                         "LEFT JOIN chat_feedback f ON f.message_id = m.id "
+                         "WHERE m.session_id = ? ORDER BY m.id DESC LIMIT ?", (session_id, limit)).fetchall()
+    messages = [dict(r) for r in reversed(rows)]
     return messages[1:] if messages and messages[0]["role"] == "assistant" else messages  # LLM cần bắt đầu bằng user
 
 
-def save_chat(session_id: str, question: str, answer: str, retention_days: int):
-    """Lưu một lượt hỏi đáp và xoá tin cũ hơn retention_days (chat có thể chứa dữ liệu khách)."""
+def recent_chat(session_id: str, limit: int) -> list[dict]:
+    """chat_log dạng message của LLM. Chỉ text: kết quả tool của lượt cũ không gửi lại."""
+    return [{"role": m["role"], "content": m["content"]} for m in chat_log(session_id, limit)]
+
+
+def save_chat(session_id: str, question: str, answer: str, retention_days: int, model: str = "") -> int:
+    """Lưu một lượt hỏi đáp và xoá tin cũ hơn retention_days (chat có thể chứa dữ liệu khách). Trả id của câu trả lời."""
     now = _now()
     cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    insert = "INSERT INTO chat_messages (session_id, role, text, created_at) VALUES (?, ?, ?, ?)"
     with closing(_conn()) as c, c:
-        c.executemany("INSERT INTO chat_messages (session_id, role, text, created_at) VALUES (?, ?, ?, ?)",
-                      [(session_id, "user", question, now), (session_id, "assistant", answer, now)])
+        c.execute(insert, (session_id, "user", question, now))
+        message_id = c.execute(insert, (session_id, "assistant", answer, now)).lastrowid
+        c.execute("INSERT INTO chat_feedback (message_id, session_id, model) VALUES (?, ?, ?)", (message_id, session_id, model))
         c.execute("DELETE FROM chat_messages WHERE created_at < ?", (cutoff,))
         c.execute("DELETE FROM chat_files WHERE created_at < ?", (cutoff,))
+        c.execute("DELETE FROM chat_feedback WHERE message_id NOT IN (SELECT id FROM chat_messages)")
+    return message_id
+
+
+def rate_answer(session_id: str, message_id: int, rating: int | None) -> bool:
+    """False nếu không có câu trả lời này trong session."""
+    with closing(_conn()) as c, c:
+        return c.execute("INSERT INTO chat_feedback (message_id, session_id, rating) "
+                         "SELECT id, session_id, ? FROM chat_messages WHERE id = ? AND session_id = ? AND role = 'assistant' "
+                         "ON CONFLICT (message_id) DO UPDATE SET rating = excluded.rating",
+                         (rating, message_id, session_id)).rowcount > 0
 
 
 def clear_chat(session_id: str):
     with closing(_conn()) as c, c:
         c.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
         c.execute("DELETE FROM chat_files WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM chat_feedback WHERE session_id = ?", (session_id,))
 
 
 def chat_files(session_id: str) -> dict[str, str]:

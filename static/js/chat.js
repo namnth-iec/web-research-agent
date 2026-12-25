@@ -6,6 +6,7 @@ let view = 0;  // số thứ tự màn hình đang xem, xem switchChat
 const API = '';
 
 const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
+const ICON_THUMB = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/></svg>';
 const ICON_DONE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 
 // Menu chọn model kiểu Gemini. "Tự động" (id rỗng) = để server dùng model mặc định của chat;
@@ -174,7 +175,33 @@ function addUserMessage(text, files = []) {
     scrollDown();
 }
 
-function addBotMessage(text, { tools = [], model = '', seconds = null, error = false } = {}) {
+// Bấm lại nút đang chọn thì bỏ đánh giá
+function bindRating(meta, session, id, rating) {
+    const buttons = [...meta.querySelectorAll('.rate')];
+    const show = () => buttons.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.rating) === rating)));
+    show();
+    buttons.forEach(b => b.onclick = async () => {
+        const next = Number(b.dataset.rating) === rating ? null : Number(b.dataset.rating);
+        buttons.forEach(x => { x.disabled = true; });
+        try {
+            const res = await fetch(API + '/api/chat/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: session, message_id: id, rating: next })
+            });
+            if (!res.ok) throw new Error('lỗi ' + res.status);
+            rating = next;
+            show();
+        } catch (err) {
+            showFileError('Chưa lưu được đánh giá: ' + err.message);
+        } finally {
+            buttons.forEach(x => { x.disabled = false; });
+            b.focus();
+        }
+    });
+}
+
+function addBotMessage(text, { tools = [], model = '', seconds = null, error = false, id = null, rating = null } = {}) {
     const msg = document.createElement('article');
     msg.className = 'msg-bot' + (error ? ' error' : '');
     if (tools.length) {
@@ -190,13 +217,16 @@ function addBotMessage(text, { tools = [], model = '', seconds = null, error = f
         const meta = document.createElement('div');
         meta.className = 'msg-meta';
         meta.innerHTML = `<span>${esc([model, seconds != null && seconds.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' giây'].filter(Boolean).join(' · '))}</span>
-            <button type="button" class="icon-btn" aria-label="Sao chép câu trả lời" title="Sao chép">${ICON_COPY}</button>`;
-        const copy = meta.querySelector('button');
+            ${id == null ? '' : `<button type="button" class="icon-btn rate" data-rating="1" aria-label="Câu trả lời tốt" title="Câu trả lời tốt">${ICON_THUMB}</button>
+            <button type="button" class="icon-btn rate down" data-rating="-1" aria-label="Câu trả lời chưa tốt" title="Câu trả lời chưa tốt">${ICON_THUMB}</button>`}
+            <button type="button" class="icon-btn copy" aria-label="Sao chép câu trả lời" title="Sao chép">${ICON_COPY}</button>`;
+        const copy = meta.querySelector('.copy');
         copy.onclick = async () => {
             try { await navigator.clipboard.writeText(text); } catch (e) { return; }
             copy.innerHTML = ICON_DONE;
             setTimeout(() => { copy.innerHTML = ICON_COPY; }, 1500);
         };
+        bindRating(meta, SESSION_ID, id, rating);
         msg.appendChild(meta);
     }
     $('thread').appendChild(msg);
@@ -244,7 +274,7 @@ async function sendMessage() {
         if (view !== sentFrom) return;
         const served = modelOptions.find(m => m.id === data.model)?.label || data.model;
         addBotMessage(data.response ?? data.detail, {
-            tools: data.tools_used || [], model: served, seconds: (performance.now() - t0) / 1000, error: !res.ok });
+            tools: data.tools_used || [], model: served, seconds: (performance.now() - t0) / 1000, error: !res.ok, id: data.message_id });
     } catch (err) {
         if (view === sentFrom) addBotMessage('Không kết nối được tới server: ' + err.message, { error: true });
     } finally {
@@ -344,7 +374,7 @@ async function openChat(id) {
         }
         if (files.length) $('thread').append(Object.assign(document.createElement('div'),
             { className: 'chat-files', textContent: '📎 Tệp agent đang nhớ: ' + files.join(', ') }));
-        for (const m of messages) m.role === 'user' ? addUserMessage(m.content) : addBotMessage(m.content);
+        for (const m of messages) m.role === 'user' ? addUserMessage(m.content) : addBotMessage(m.content, { id: m.id, rating: m.rating });
     } catch (err) {
         if (view === opened) addBotMessage('Không mở được cuộc trò chuyện: ' + err.message, { error: true });
     }

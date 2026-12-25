@@ -126,3 +126,24 @@ def test_history_returns_only_the_requested_chat(client):
     assert client.get("/api/chat/history").status_code == 422  # thiếu id thì không trả gì
     client.post("/api/clear", json={"session_id": "h1"})
     assert client.get("/api/chat/history", headers={"X-Session-Id": "h1"}).json() == {"messages": [], "files": []}
+
+
+def test_rate_answer_only_in_own_chat(client, monkeypatch, no_rate_limit):
+    monkeypatch.setattr("agent.Agent.run", lambda self, message: "trả lời")
+    answer = client.post("/api/chat", json={"session_id": "r1", "message": "hỏi"}).json()["message_id"]
+
+    def rate(rating, session="r1", message_id=answer):
+        return client.post("/api/chat/feedback",
+                           json={"session_id": session, "message_id": message_id, "rating": rating}).status_code
+
+    def ratings():
+        messages = client.get("/api/chat/history", headers={"X-Session-Id": "r1"}).json()["messages"]
+        return [m["rating"] for m in messages]
+
+    assert rate(1) == 200 and ratings() == [None, 1]
+    assert rate(-1) == 200 and ratings() == [None, -1]
+    assert rate(1, session="r2") == 404  # không chấm được câu trả lời của người khác
+    assert rate(1, message_id=answer - 1) == 404  # câu hỏi của người dùng thì không chấm
+    assert rate(5) == 422
+    assert rate(None) == 200 and ratings() == [None, None]
+    assert all(set(m) == {"role", "content"} for m in app_db.recent_chat("r1", 10))  # LLM API không nhận field lạ

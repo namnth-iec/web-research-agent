@@ -26,7 +26,9 @@ body { display:flex; flex-direction:column; line-height:1.65; }
 .md th, .md td { border:1px solid var(--line); padding:6px 10px; text-align:left; }
 .md blockquote { margin:0 0 12px; padding-left:14px; border-left:3px solid var(--line); color:var(--muted); }
 .msg-meta { display:flex; align-items:center; gap:4px; font-size:13px; color:var(--muted); }
-.msg-meta span { margin-right:6px; }
+.msg-meta span:not(:empty) { margin-right:6px; }
+.rate.down svg { transform:rotate(180deg); }
+.rate[aria-pressed="true"] { color:var(--accent); } .rate[aria-pressed="true"] svg { fill:currentColor; }
 .thinking { color:var(--muted); font-size:14px; animation:pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity:.45; } }
 @media (prefers-reduced-motion: reduce) { .thinking { animation:none; } }

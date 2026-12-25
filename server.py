@@ -9,6 +9,7 @@ import threading
 import traceback
 import uuid
 from contextlib import asynccontextmanager
+from typing import Literal
 from urllib.parse import unquote
 
 import uvicorn
@@ -96,6 +97,13 @@ class ChatResponse(BaseModel):
     tools_used: list[str] = []
     blocked: bool = False
     model: str = ""  # model thực sự trả lời
+    message_id: int | None = None  # để like/dislike; None khi câu bị chặn (không lưu)
+
+
+class FeedbackRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    message_id: int
+    rating: Literal[1, -1] | None  # None = bỏ đánh giá
 
 
 # ---- API Endpoints ----
@@ -133,11 +141,12 @@ def chat(req: ChatRequest, request: Request):
         response, verdict = guarded_chat(agent, req.message, app_db.chat_files(req.session_id))
         if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
             return ChatResponse(response=response, blocked=True)
-        app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS)
+        message_id = app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS, agent.last_model or "")
         # Audit log dùng chung mọi session: lọc theo run_id để không lẫn tool của session khác.
         tools_used = [log["tool"] for log in agent.get_audit_log() if log.get("run_id") == agent.last_run_id]
 
-        return ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "")
+        return ChatResponse(response=response, tools_used=tools_used, model=agent.last_model or "",
+                            message_id=message_id)
     except BudgetExceeded as e:
         return JSONResponse(status_code=429, content={"response": str(e), "tools_used": []})
     except Exception as e:
@@ -153,7 +162,14 @@ def chat(req: ChatRequest, request: Request):
 def chat_history(x_session_id: str = Header(min_length=1, max_length=100)):
     """Mở lại một cuộc trò chuyện. Ai biết session_id thì đọc được, nên không có endpoint liệt kê session:
     chưa có đăng nhập, danh sách chỉ nằm trong trình duyệt của người dùng."""
-    return {"messages": app_db.recent_chat(x_session_id, 200), "files": list(app_db.chat_files(x_session_id))}
+    return {"messages": app_db.chat_log(x_session_id, 200), "files": list(app_db.chat_files(x_session_id))}
+
+
+@app.post("/api/chat/feedback")
+def chat_feedback(req: FeedbackRequest):
+    if not app_db.rate_answer(req.session_id, req.message_id, req.rating):
+        raise HTTPException(404, "Không có câu trả lời này trong cuộc trò chuyện")
+    return {"rating": req.rating}
 
 
 @app.post("/api/upload")
