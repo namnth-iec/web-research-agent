@@ -38,6 +38,8 @@ from telemetry import agent_info, agent_requests, security_events
 
 # Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
 chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
+# shortcut: cả file nằm trong RAM khi nhận, đủ cho dùng cá nhân; nhiều người dùng hoặc nâng mức này thì ghi thẳng ra đĩa.
+# Đổi số này thì đổi cả câu báo lỗi ở upload() và MAX_FILE_MB trong static/js/chat.js.
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_CHAT_FILES = 3  # nội dung mọi file được gửi kèm mỗi câu hỏi
 run_limiter = RateLimiter(max_calls=RUN_RATE_PER_MIN, window_seconds=60)
