@@ -149,6 +149,13 @@ def chat(req: ChatRequest, request: Request):
         )
 
 
+@app.get("/api/chat/history")
+def chat_history(x_session_id: str = Header(min_length=1, max_length=100)):
+    """Mở lại một cuộc trò chuyện. Ai biết session_id thì đọc được, nên không có endpoint liệt kê session:
+    chưa có đăng nhập, danh sách chỉ nằm trong trình duyệt của người dùng."""
+    return {"messages": app_db.recent_chat(x_session_id, 200), "files": list(app_db.chat_files(x_session_id))}
+
+
 @app.post("/api/upload")
 async def upload(request: Request, x_session_id: str = Header(min_length=1, max_length=100),
                  x_filename: str = Header(min_length=1, max_length=2500)):

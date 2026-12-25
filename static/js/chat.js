@@ -1,6 +1,8 @@
 // Trang chat (static/index.html). Cần js/common.js nạp trước.
 // Ngẫu nhiên thật: lịch sử chat lưu ở server theo session_id, đoán được id là đọc được ngữ cảnh người khác
-const SESSION_ID = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+const newSessionId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+let SESSION_ID = newSessionId();
+let view = 0;  // số thứ tự màn hình đang xem, xem switchChat
 const API = '';
 
 const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
@@ -116,7 +118,7 @@ document.addEventListener('drop', (e) => {
 
 // Tải lần lượt; tệp xong thì rời pendingFiles, nên lỗi giữa chừng rồi gửi lại không tải trùng. Trả các lưu ý cho người dùng.
 async function uploadFiles() {
-    const notes = [];
+    const notes = [], sentFrom = view;
     while (pendingFiles.length) {
         const f = pendingFiles[0];
         const res = await fetch(API + '/api/upload', {
@@ -125,6 +127,7 @@ async function uploadFiles() {
             body: f
         });
         const data = await res.json();
+        if (view !== sentFrom) return notes;
         if (!res.ok) throw new Error(`${f.name}: ${typeof data.detail === 'string' ? data.detail : 'không tải lên được'}`);
         if (data.truncated) notes.push(`${f.name} dài, agent chỉ đọc phần đầu`);
         if (data.flagged) notes.push(`${f.name} có câu giống lệnh dành cho AI, hãy kiểm tra kỹ câu trả lời`);
@@ -207,11 +210,15 @@ async function sendMessage() {
     const message = input.value.trim() || (names.length ? 'Tóm tắt tệp vừa tải lên.' : '');
     if (!message || btn.disabled) return;
 
+    const sentFrom = view, session = SESSION_ID;
     btn.disabled = true;
     showFileError(names.length ? 'Đang đọc tệp…' : '');
     try {
-        showFileError((await uploadFiles()).join(' · '));
+        const notes = await uploadFiles();
+        if (view !== sentFrom) return;
+        showFileError(notes.join(' · '));
     } catch (err) {  // giữ nguyên câu hỏi và tệp để sửa rồi gửi lại
+        if (view !== sentFrom) return;
         showFileError(err.message);
         btn.disabled = false;
         return;
@@ -230,39 +237,126 @@ async function sendMessage() {
         const res = await fetch(API + '/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID, message, model: chatModel || null })
+            body: JSON.stringify({ session_id: session, message, model: chatModel || null })
         });
         const data = await res.json();
+        if (res.ok && !data.blocked) rememberChat(session, message);  // câu bị chặn không được lưu ở server
+        if (view !== sentFrom) return;
         const served = modelOptions.find(m => m.id === data.model)?.label || data.model;
         addBotMessage(data.response ?? data.detail, {
             tools: data.tools_used || [], model: served, seconds: (performance.now() - t0) / 1000, error: !res.ok });
     } catch (err) {
-        addBotMessage('Không kết nối được tới server: ' + err.message, { error: true });
+        if (view === sentFrom) addBotMessage('Không kết nối được tới server: ' + err.message, { error: true });
     } finally {
         thinking.remove();
-        btn.disabled = false;
-        input.focus();
+        if (view === sentFrom) {
+            btn.disabled = false;
+            input.focus();
+        }
     }
 }
 
 $('greeting').textContent = pickGreeting();
 
-async function clearChat() {
-    try {
-        await fetch(API + '/api/clear', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: SESSION_ID })
-        });
-    } catch(e) {}
+// Đổi sang cuộc trò chuyện khác. `view` tăng lên để câu trả lời đang chờ của cuộc cũ không vẽ nhầm vào đây;
+// server vẫn lưu câu trả lời đó, mở lại cuộc cũ là thấy.
+function switchChat(id) {
+    SESSION_ID = id;
+    view++;
     $('thread').innerHTML = '';
     pendingFiles = [];
     renderFiles();
     showFileError('');
+    $('sendBtn').disabled = false;
+    renderHistory();
+    if (matchMedia('(max-width:1000px)').matches) document.body.classList.remove('history-open');
+}
+
+function newChat() {
+    switchChat(newSessionId());
     $('greeting').textContent = pickGreeting();
     document.body.classList.add('empty');
     $('input').focus();
 }
+
+// Danh sách chỉ nằm trong trình duyệt này: [{ id, title }], mới nhất trước. Nội dung lấy từ server theo id.
+function loadChats() {
+    try { return JSON.parse(localStorage.getItem('chats')) || []; } catch (e) { return []; }
+}
+
+function saveChats(chats) {
+    try { localStorage.setItem('chats', JSON.stringify(chats)); } catch (e) {}
+    renderHistory();
+}
+
+function rememberChat(id, message) {
+    const chats = loadChats();
+    const chat = chats.find(c => c.id === id) || { id, title: message.slice(0, 80) };
+    saveChats([chat, ...chats.filter(c => c.id !== id)]);
+}
+
+function renderHistory() {
+    $('historyList').innerHTML = loadChats().map(c => `
+        <div class="history-item${c.id === SESSION_ID ? ' current' : ''}">
+            <button type="button" class="open" data-open="${esc(c.id)}" title="${esc(c.title)}"${c.id === SESSION_ID ? ' aria-current="true"' : ''}>${esc(c.title)}</button>
+            <button type="button" class="icon-btn" data-delete="${esc(c.id)}" aria-label="Xóa ${esc(c.title)}" title="Xóa">✕</button>
+        </div>`).join('') || '<p>Chưa có cuộc trò chuyện nào.</p>';
+    $('historyBtn').setAttribute('aria-expanded', String(document.body.classList.contains('history-open')));
+}
+
+function toggleHistory() {
+    const open = document.body.classList.toggle('history-open');
+    try { localStorage.setItem('historyOpen', open ? '1' : ''); } catch (e) {}
+    renderHistory();
+}
+
+async function openChat(id) {
+    switchChat(id);
+    document.body.classList.remove('empty');
+    const opened = view;
+    try {
+        const res = await fetch(API + '/api/chat/history', { headers: { 'X-Session-Id': id } });
+        if (!res.ok) throw new Error('lỗi ' + res.status);
+        const { messages, files } = await res.json();
+        if (view !== opened) return;
+        if (!messages.length) {
+            saveChats(loadChats().filter(c => c.id !== id));
+            newChat();
+            showFileError('Cuộc trò chuyện này đã quá hạn lưu nên không còn nội dung.');
+            return;
+        }
+        if (files.length) $('thread').append(Object.assign(document.createElement('div'),
+            { className: 'chat-files', textContent: '📎 Tệp agent đang nhớ: ' + files.join(', ') }));
+        for (const m of messages) m.role === 'user' ? addUserMessage(m.content) : addBotMessage(m.content);
+    } catch (err) {
+        if (view === opened) addBotMessage('Không mở được cuộc trò chuyện: ' + err.message, { error: true });
+    }
+}
+
+async function deleteChat(id) {
+    if (!confirm('Xóa hẳn cuộc trò chuyện này và các tệp đã tải lên trong đó?')) return;
+    try {
+        const res = await fetch(API + '/api/clear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: id })
+        });
+        if (!res.ok) throw new Error('lỗi ' + res.status);
+    } catch (err) {  // chưa xóa được ở server thì giữ trong danh sách để xóa lại
+        showFileError('Chưa xóa được cuộc trò chuyện: ' + err.message);
+        return;
+    }
+    saveChats(loadChats().filter(c => c.id !== id));
+    if (id === SESSION_ID) newChat();
+}
+
+$('historyList').addEventListener('click', (e) => {
+    const { open, delete: del } = e.target.closest('button')?.dataset || {};
+    if (open) openChat(open);
+    if (del) deleteChat(del);
+});
+try { if (localStorage.getItem('historyOpen') && innerWidth > 1000) document.body.classList.add('history-open'); } catch (e) {}
+renderHistory();
 
 async function toggleAudit() {
     const panel = $('auditPanel');
@@ -274,7 +368,7 @@ async function toggleAudit() {
         // Audit log chứa nội dung briefing: cần approval token (lưu ở trang /briefings, cùng origin)
         let token = '';
         try { token = localStorage.getItem('approvalToken') || ''; } catch (e) {}
-        const res = await fetch(API + '/api/audit?session_id=' + SESSION_ID, { headers: { 'X-Approval-Token': token } });
+        const res = await fetch(API + '/api/audit', { headers: { 'X-Approval-Token': token } });
         if (!res.ok) {
             body.textContent = 'Cần approval token: nhập token ở trang Briefings (nút cài đặt) rồi mở lại.';
             return;

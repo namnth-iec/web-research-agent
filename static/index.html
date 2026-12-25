@@ -14,6 +14,9 @@
 <body class="empty">
 
 <header>
+  <button class="icon-btn" id="historyBtn" onclick="toggleHistory()" aria-label="Lịch sử trò chuyện" title="Lịch sử trò chuyện" aria-expanded="false" aria-controls="historyPanel">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  </button>
   <div class="brand">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M15.5 15.5l5 5" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></svg>
     Web Research Agent
@@ -29,12 +32,22 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
       <span class="label">Nhật ký tool</span>
     </button>
-    <button class="btn" onclick="clearChat()" aria-label="Cuộc trò chuyện mới">
+    <button class="btn" onclick="newChat()" aria-label="Cuộc trò chuyện mới">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span class="label">Cuộc trò chuyện mới</span>
     </button>
   </div>
 </header>
+
+<aside class="history-panel" id="historyPanel" aria-label="Lịch sử trò chuyện">
+  <div class="panel-header">
+    <h2>Lịch sử trò chuyện</h2>
+    <button class="icon-btn" onclick="toggleHistory()" aria-label="Đóng">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="history-list" id="historyList"></div>
+</aside>
 
 <div class="chat" id="chat">
   <div class="welcome">

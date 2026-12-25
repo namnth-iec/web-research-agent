@@ -115,3 +115,14 @@ def test_upload_limits_files_per_chat(client, no_rate_limit):
     assert _upload(client, "them.txt", b"noi dung", "many").status_code == 400
     assert _upload(client, "0.txt", b"ban moi", "many").status_code == 200  # cùng tên: thay bản cũ
     assert app_db.chat_files("many")["0.txt"] == "ban moi"
+
+
+def test_history_returns_only_the_requested_chat(client):
+    app_db.save_chat("h1", "câu một", "trả lời một", 30)
+    app_db.save_chat("h2", "câu hai", "trả lời hai", 30)
+    app_db.save_chat_file("h1", "a.txt", "nội dung")
+    res = client.get("/api/chat/history", headers={"X-Session-Id": "h1"}).json()
+    assert [m["content"] for m in res["messages"]] == ["câu một", "trả lời một"] and res["files"] == ["a.txt"]
+    assert client.get("/api/chat/history").status_code == 422  # thiếu id thì không trả gì
+    client.post("/api/clear", json={"session_id": "h1"})
+    assert client.get("/api/chat/history", headers={"X-Session-Id": "h1"}).json() == {"messages": [], "files": []}
