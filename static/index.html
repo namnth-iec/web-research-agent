@@ -47,7 +47,6 @@
 <div class="composer">
   <div class="composer-box">
     <textarea id="input" rows="1" maxlength="4000" aria-label="Tin nhắn cho agent"
-      placeholder="Ví dụ: Công ty Minh An Logistics làm gì, gần đây có tin gì?"
       onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();sendMessage()}"
       oninput="autoResize(this)"></textarea>
     <div class="composer-row">
