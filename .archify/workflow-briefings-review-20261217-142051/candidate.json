@@ -1,0 +1,578 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Luồng duyệt Briefings: từ email đến quyết định của người duyệt",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-briefings-review-20261217-142051/briefings-review.html",
+    "repository": {
+      "url": "https://github.com/namnth-iec/web-research-agent.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "36f27f8e94d04b3d1c7cb291c503e140a97b0261"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Trang Briefings / người duyệt"
+        },
+        "backend": {
+          "label": "Code & agent LLM"
+        },
+        "security": {
+          "label": "Cổng kiểm tra / quyền"
+        },
+        "messagebus": {
+          "label": "Tool qua Registry"
+        },
+        "database": {
+          "label": "Dữ liệu / hàng chờ"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "ui",
+      "label": "Trang Briefings & người duyệt"
+    },
+    {
+      "id": "orch",
+      "label": "Orchestrator (code quyết định)"
+    },
+    {
+      "id": "agents",
+      "label": "Agent LLM"
+    },
+    {
+      "id": "store",
+      "label": "Dữ liệu & tool"
+    }
+  ],
+  "phases": [
+    {
+      "id": "intake",
+      "label": "Nhận email",
+      "fromCol": 0,
+      "toCol": 0
+    },
+    {
+      "id": "research",
+      "label": "Nghiên cứu & viết",
+      "fromCol": 1,
+      "toCol": 2,
+      "variant": "emphasis"
+    },
+    {
+      "id": "grading",
+      "label": "Chấm mức độ",
+      "fromCol": 3,
+      "toCol": 3,
+      "variant": "security"
+    },
+    {
+      "id": "review",
+      "label": "Xem & quyết định",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "groups": [],
+  "mainPath": [
+    "process",
+    "email_agent",
+    "filter",
+    "research",
+    "memory",
+    "report",
+    "checks",
+    "flags",
+    "approval_agent",
+    "queue",
+    "list",
+    "reviewer",
+    "executor",
+    "acts"
+  ],
+  "nodes": [
+    {
+      "id": "inbox",
+      "lane": "ui",
+      "col": 0,
+      "type": "messagebus",
+      "label": "Gmail IMAP",
+      "sublabel": "hoặc 6 email mẫu",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 35,
+          "end_line": 68
+        }
+      ]
+    },
+    {
+      "id": "process",
+      "lane": "orch",
+      "col": 0,
+      "type": "backend",
+      "label": "process_email",
+      "sublabel": "mỗi email một lượt",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 75,
+          "end_line": 79
+        }
+      ]
+    },
+    {
+      "id": "email_agent",
+      "lane": "agents",
+      "col": 0,
+      "type": "backend",
+      "label": "Email Agent",
+      "sublabel": "lead? nhu cầu, lịch đề xuất",
+      "sources": [
+        {
+          "path": "agents/pipeline_agents.py",
+          "line": 55,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "filter",
+      "lane": "orch",
+      "col": 1,
+      "type": "backend",
+      "icon": "decision",
+      "label": "Lọc lead",
+      "sublabel": "CRM: khách cũ thì bỏ",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 80,
+          "end_line": 93
+        }
+      ]
+    },
+    {
+      "id": "skipped",
+      "lane": "ui",
+      "col": 1,
+      "type": "backend",
+      "icon": "stop",
+      "label": "Bỏ qua",
+      "sublabel": "ghi lý do",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 81,
+          "end_line": 93
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "lane": "agents",
+      "col": 1,
+      "type": "backend",
+      "label": "3 agent song song",
+      "sublabel": "Web · Company Info · Calendar",
+      "tag": "ngày giờ họp, crm_status",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 92,
+          "end_line": 96
+        },
+        {
+          "path": "agents/pipeline_agents.py",
+          "line": 116,
+          "end_line": 135,
+          "label": "Calendar Agent"
+        },
+        {
+          "path": "agents/schemas.py",
+          "line": 57,
+          "end_line": 68,
+          "label": "MeetingInfo"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "lane": "agents",
+      "col": 2,
+      "yOffset": 0,
+      "type": "backend",
+      "label": "Memory Agent",
+      "sublabel": "lịch sử + mâu thuẫn",
+      "sources": [
+        {
+          "path": "agents/pipeline_agents.py",
+          "line": 140,
+          "end_line": 161
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "lane": "agents",
+      "col": 2,
+      "yOffset": -90,
+      "type": "backend",
+      "label": "Report Agent",
+      "sublabel": "mỗi ý giữ nguồn",
+      "sources": [
+        {
+          "path": "agents/pipeline_agents.py",
+          "line": 166,
+          "end_line": 180
+        }
+      ]
+    },
+    {
+      "id": "checks",
+      "lane": "orch",
+      "col": 2,
+      "type": "security",
+      "label": "Kiểm nguồn & render",
+      "sublabel": "bỏ URL bịa · che secret",
+      "tag": "MD · DOCX · PDF",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 100,
+          "end_line": 108
+        },
+        {
+          "path": "agents/briefing.py",
+          "line": 24,
+          "end_line": 57,
+          "label": "check_sources, strip_unknown_urls"
+        },
+        {
+          "path": "agents/briefing.py",
+          "line": 71,
+          "end_line": 78,
+          "label": "cite [crm]/[url]"
+        }
+      ]
+    },
+    {
+      "id": "flags",
+      "lane": "orch",
+      "col": 3,
+      "type": "security",
+      "label": "Cờ do code",
+      "sublabel": "mức do code gán",
+      "tag": "injection = block",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 109,
+          "end_line": 119
+        },
+        {
+          "path": "security/guard.py",
+          "line": 123,
+          "label": "scan_inputs"
+        }
+      ]
+    },
+    {
+      "id": "approval_agent",
+      "lane": "agents",
+      "col": 3,
+      "type": "backend",
+      "label": "Human Approval Agent",
+      "sublabel": "block · check · note + quote",
+      "tag": "nhãn từng nguồn",
+      "sources": [
+        {
+          "path": "agents/pipeline_agents.py",
+          "line": 194,
+          "end_line": 206
+        },
+        {
+          "path": "agents/schemas.py",
+          "line": 88,
+          "end_line": 105,
+          "label": "ReviewIssue, SourceNote"
+        }
+      ]
+    },
+    {
+      "id": "queue",
+      "lane": "store",
+      "col": 4,
+      "type": "database",
+      "label": "Bảng approvals",
+      "sublabel": "payload + review (SQLite)",
+      "sources": [
+        {
+          "path": "orchestrator.py",
+          "line": 122,
+          "end_line": 145
+        },
+        {
+          "path": "services/app_db.py",
+          "line": 101,
+          "end_line": 113,
+          "label": "create / get + trace_id"
+        }
+      ]
+    },
+    {
+      "id": "list",
+      "lane": "ui",
+      "col": 4,
+      "type": "frontend",
+      "label": "Trang Briefings",
+      "sublabel": "gộp domain · thẻ họp, vấn đề",
+      "tag": "X-Approval-Token",
+      "sources": [
+        {
+          "path": "static/js/briefings.js",
+          "line": 90,
+          "end_line": 125,
+          "label": "danh sách"
+        },
+        {
+          "path": "static/js/briefings.js",
+          "line": 157,
+          "end_line": 320,
+          "label": "chi tiết"
+        },
+        {
+          "path": "server.py",
+          "line": 214,
+          "end_line": 225
+        }
+      ]
+    },
+    {
+      "id": "reviewer",
+      "lane": "ui",
+      "col": 5,
+      "type": "frontend",
+      "icon": "person",
+      "label": "Người duyệt",
+      "sublabel": "sửa · ghi chú · quyết định",
+      "sources": [
+        {
+          "path": "static/js/briefings.js",
+          "line": 210,
+          "end_line": 223,
+          "label": "thanh duyệt"
+        },
+        {
+          "path": "static/js/briefings.js",
+          "line": 321,
+          "end_line": 340,
+          "label": "decideItem"
+        },
+        {
+          "path": "server.py",
+          "line": 227,
+          "end_line": 237
+        }
+      ],
+      "yOffset": 0
+    },
+    {
+      "id": "rejected",
+      "lane": "ui",
+      "col": 5,
+      "type": "frontend",
+      "icon": "stop",
+      "label": "Từ chối",
+      "sublabel": "lưu lý do, không gửi",
+      "sources": [
+        {
+          "path": "approvals.py",
+          "line": 23,
+          "end_line": 26
+        }
+      ],
+      "yOffset": -90
+    },
+    {
+      "id": "executor",
+      "lane": "orch",
+      "col": 5,
+      "type": "security",
+      "label": "Executor sau duyệt",
+      "sublabel": "claim: không chạy 2 lần",
+      "tag": "email:send · kb:write",
+      "sources": [
+        {
+          "path": "approvals.py",
+          "line": 11,
+          "end_line": 33
+        }
+      ]
+    },
+    {
+      "id": "acts",
+      "lane": "store",
+      "col": 5,
+      "type": "messagebus",
+      "label": "Gửi team + lưu KB",
+      "sublabel": "ghi chú đứng đầu email",
+      "sources": [
+        {
+          "path": "approvals.py",
+          "line": 35,
+          "end_line": 54
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "read-inbox",
+      "from": "inbox",
+      "to": "process",
+      "label": "email mới",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "each-email",
+      "from": "process",
+      "to": "email_agent",
+      "label": "mỗi email",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "lead-json",
+      "from": "email_agent",
+      "to": "filter",
+      "label": "EmailLead"
+    },
+    {
+      "id": "skip",
+      "from": "filter",
+      "to": "skipped",
+      "label": "rác / khách cũ",
+      "role": "error"
+    },
+    {
+      "id": "to-research",
+      "from": "filter",
+      "to": "research",
+      "label": "lead mới",
+      "variant": "emphasis"
+    },
+    {
+      "id": "research-done",
+      "from": "research",
+      "to": "memory",
+      "variant": "emphasis",
+      "label": "kết quả"
+    },
+    {
+      "id": "write-report",
+      "from": "memory",
+      "to": "report",
+      "variant": "emphasis"
+    },
+    {
+      "id": "briefing-json",
+      "from": "report",
+      "to": "checks",
+      "label": "Briefing JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "to-flags",
+      "from": "checks",
+      "to": "flags",
+      "label": "markdown",
+      "variant": "emphasis"
+    },
+    {
+      "id": "to-review",
+      "from": "flags",
+      "to": "approval_agent",
+      "label": "markdown + cờ",
+      "variant": "emphasis"
+    },
+    {
+      "id": "enqueue",
+      "from": "approval_agent",
+      "to": "queue",
+      "label": "pending",
+      "variant": "emphasis"
+    },
+    {
+      "id": "load-list",
+      "from": "queue",
+      "to": "list",
+      "label": "GET /api/approvals",
+      "variant": "emphasis"
+    },
+    {
+      "id": "approve",
+      "from": "reviewer",
+      "to": "executor",
+      "label": "Duyệt",
+      "variant": "security"
+    },
+    {
+      "id": "reject",
+      "from": "reviewer",
+      "to": "rejected",
+      "label": "Từ chối",
+      "role": "error"
+    },
+    {
+      "id": "execute",
+      "from": "executor",
+      "to": "acts",
+      "label": "chỉ sau duyệt",
+      "variant": "security"
+    },
+    {
+      "id": "read",
+      "from": "list",
+      "to": "reviewer",
+      "label": "đọc",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Payload lưu cho trang duyệt",
+      "items": [
+        "meeting (ngày, giờ, hình thức, trùng lịch), crm_status, email_body + attachments.",
+        "flags: cờ code có mức độ; injected; review: issues có mức + quote, sources có nhãn.",
+        "Chi tiết approval kèm trace_id của run để mở trace trên Tempo."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Ba mức vấn đề",
+      "items": [
+        "block (Chặn gửi): phải sửa trước khi gửi team; câu ra lệnh cho AI luôn là block.",
+        "check (Cần kiểm tra): cần xác minh, ví dụ hộp thư cá nhân, số liệu mâu thuẫn.",
+        "note (Ghi chú): đã được code xử lý hoặc lưu ý nhỏ. Cờ do code có nhãn \"tự động\"."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Luật khi duyệt",
+      "items": [
+        "Còn vấn đề block thì \"Gửi email cho team\" mặc định tắt; bật lại phải xác nhận.",
+        "Người nhận cố định trong config; ghi chú người duyệt đặt đầu email.",
+        "Markdown đã sửa qua sanitize_output và xuất lại file trước khi gửi."
+      ]
+    }
+  ]
+}
