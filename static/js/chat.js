@@ -245,6 +245,8 @@ async function sendMessage() {
     }
 }
 
+$('greeting').textContent = pickGreeting();
+
 async function clearChat() {
     try {
         await fetch(API + '/api/clear', {
@@ -257,6 +259,7 @@ async function clearChat() {
     pendingFiles = [];
     renderFiles();
     showFileError('');
+    $('greeting').textContent = pickGreeting();
     document.body.classList.add('empty');
     $('input').focus();
 }

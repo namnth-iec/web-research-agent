@@ -39,8 +39,7 @@ body.empty .welcome { display:block; max-width:680px; margin:0 auto; text-align:
 body.empty .composer { margin-bottom:auto; }
 body.empty .composer-box, body.empty .suggest { max-width:680px; }
 body.empty .note { display:none; }
-.welcome h1 { margin:0 0 6px; font-size:36px; font-weight:400; letter-spacing:-.02em; }
-.welcome p { margin:0; color:var(--muted); }
+.welcome h1 { margin:0 0 16px; text-wrap:balance; font-size:36px; font-weight:400; letter-spacing:-.02em; }
 .suggest { display:none; width:100%; flex-direction:column; }
 body.empty .suggest { display:flex; }
 .suggest button { display:flex; align-items:center; gap:14px; min-height:52px; padding:8px 12px; border:0;
