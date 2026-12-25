@@ -296,11 +296,14 @@ function rememberChat(id, message) {
 }
 
 function renderHistory() {
-    $('historyList').innerHTML = loadChats().map(c => `
+    // Bỏ dấu khi tìm: gõ "hop" vẫn ra "họp"
+    const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+    const query = plain($('chatSearch').value.trim());
+    $('historyList').innerHTML = loadChats().filter(c => plain(c.title).includes(query)).map(c => `
         <div class="history-item${c.id === SESSION_ID ? ' current' : ''}">
             <button type="button" class="open" data-open="${esc(c.id)}" title="${esc(c.title)}"${c.id === SESSION_ID ? ' aria-current="true"' : ''}>${esc(c.title)}</button>
             <button type="button" class="icon-btn" data-delete="${esc(c.id)}" aria-label="Xóa ${esc(c.title)}" title="Xóa">✕</button>
-        </div>`).join('') || '<p>Chưa có cuộc trò chuyện nào.</p>';
+        </div>`).join('') || `<p>${query ? 'Không tìm thấy.' : 'Chưa có cuộc trò chuyện nào.'}</p>`;
     $('historyBtn').setAttribute('aria-expanded', String(document.body.classList.contains('history-open')));
 }
 
@@ -308,7 +311,21 @@ function toggleHistory() {
     const open = document.body.classList.toggle('history-open');
     try { localStorage.setItem('historyOpen', open ? '1' : ''); } catch (e) {}
     renderHistory();
+    (open ? $('closeSideBtn') : $('historyBtn')).focus();  // nút vừa bấm bị ẩn đi
 }
+
+function toggleSearch() {
+    const box = $('chatSearch');
+    box.hidden = !box.hidden;
+    $('searchBtn').setAttribute('aria-expanded', String(!box.hidden));
+    box.value = '';
+    renderHistory();
+    if (!box.hidden) box.focus();
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyO') { e.preventDefault(); newChat(); }
+});
 
 async function openChat(id) {
     switchChat(id);
@@ -355,7 +372,10 @@ $('historyList').addEventListener('click', (e) => {
     if (open) openChat(open);
     if (del) deleteChat(del);
 });
-try { if (localStorage.getItem('historyOpen') && innerWidth > 1000) document.body.classList.add('history-open'); } catch (e) {}
+// Màn rộng: mở sẵn, trừ khi người dùng đã đóng ('')
+let sideOpen = innerWidth > 1000;
+try { sideOpen &&= localStorage.getItem('historyOpen') !== ''; } catch (e) {}
+document.body.classList.toggle('history-open', sideOpen);
 renderHistory();
 
 async function toggleAudit() {

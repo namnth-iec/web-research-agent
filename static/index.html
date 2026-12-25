@@ -14,38 +14,40 @@
 <body class="empty">
 
 <header>
-  <button class="icon-btn" id="historyBtn" onclick="toggleHistory()" aria-label="Lịch sử trò chuyện" title="Lịch sử trò chuyện" aria-expanded="false" aria-controls="historyPanel">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  <button class="icon-btn" id="historyBtn" onclick="toggleHistory()" aria-label="Mở thanh bên" title="Mở thanh bên" aria-expanded="false" aria-controls="historyPanel">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
   </button>
   <div class="brand">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M15.5 15.5l5 5" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></svg>
     Web Research Agent
   </div>
-  <nav>
-    <a href="/" aria-current="page">Chat</a>
-    <a href="/briefings">Briefings</a>
-    <a id="agentops" target="_blank" rel="noopener">AgentOps ↗</a>
-    <a id="qdrant" target="_blank" rel="noopener">Qdrant ↗</a>
-  </nav>
-  <div class="header-actions">
-    <button class="btn" onclick="toggleAudit()" aria-label="Nhật ký tool">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-      <span class="label">Nhật ký tool</span>
-    </button>
-    <button class="btn" onclick="newChat()" aria-label="Cuộc trò chuyện mới">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="label">Cuộc trò chuyện mới</span>
-    </button>
-  </div>
+  <button class="icon-btn header-new" onclick="newChat()" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/><path d="M18.5 3.5a2 2 0 0 1 2.8 2.8L13 14.5 9 15.5l1-4z"/></svg>
+  </button>
 </header>
 
-<aside class="history-panel" id="historyPanel" aria-label="Lịch sử trò chuyện">
-  <div class="panel-header">
-    <h2>Lịch sử trò chuyện</h2>
-    <button class="icon-btn" onclick="toggleHistory()" aria-label="Đóng">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+<aside class="history-panel" id="historyPanel" aria-label="Thanh bên">
+  <div class="side-top">
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="var(--accent)" stroke-width="2.2"/><path d="M15.5 15.5l5 5" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></svg>
+    Web Research Agent
+  </div>
+    <button class="icon-btn" id="searchBtn" onclick="toggleSearch()" aria-label="Tìm cuộc trò chuyện" title="Tìm cuộc trò chuyện" aria-expanded="false" aria-controls="chatSearch">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    </button>
+    <button class="icon-btn" id="closeSideBtn" onclick="toggleHistory()" aria-label="Đóng thanh bên" title="Đóng thanh bên">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
     </button>
   </div>
+  <nav class="side-nav" aria-label="Điều hướng">
+    <button type="button" class="new-chat" onclick="newChat()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/><path d="M18.5 3.5a2 2 0 0 1 2.8 2.8L13 14.5 9 15.5l1-4z"/></svg><span>Cuộc trò chuyện mới</span><kbd>Ctrl+Shift+O</kbd></button>
+    <a href="/briefings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>Briefings</span></a>
+    <button type="button" onclick="toggleAudit()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Nhật ký tool</span></button>
+    <a id="agentops" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>AgentOps ↗</span></a>
+    <a id="qdrant" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Qdrant ↗</span></a>
+  </nav>
+  <input type="search" id="chatSearch" placeholder="Tìm theo tiêu đề" aria-label="Tìm theo tiêu đề" oninput="renderHistory()" hidden>
+  <h2 class="side-title">Tất cả</h2>
   <div class="history-list" id="historyList"></div>
 </aside>
 

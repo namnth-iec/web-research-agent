@@ -94,19 +94,29 @@ body.empty .add-menu, body.empty .model-menu { top:calc(100% + 14px); bottom:aut
 .model-item .title { font-size:14px; }
 .model-item .desc { font-size:12px; color:var(--muted); }
 
-/* Lịch sử trò chuyện: màn rộng thì đẩy trang sang phải, màn hẹp thì phủ lên trên */
-.history-panel { display:none; position:fixed; inset:0 auto 0 0; width:280px; z-index:90; flex-direction:column;
+/* Thanh bên kiểu Gemini: màn rộng thì thay luôn header và đẩy trang sang phải, màn hẹp thì phủ lên trên */
+header { gap:8px; padding:6px 12px; border-bottom:0; }
+.header-new { margin-left:auto; }
+.history-panel { display:none; position:fixed; inset:0 auto 0 0; width:304px; z-index:90; flex-direction:column;
                  background:var(--surface); border-right:1px solid var(--line); }
 body.history-open .history-panel { display:flex; }
-body.history-open { padding-left:280px; }
-body.history-open #historyBtn { display:none; }
-.history-list { flex:1; overflow-y:auto; padding:8px; }
-.history-list p { margin:8px 12px; font-size:13px; color:var(--muted); }
-.history-item { display:flex; align-items:center; border-radius:12px; }
+.side-top { display:flex; align-items:center; gap:4px; padding:12px 12px 12px 20px; }
+.side-top .brand { flex:1; white-space:nowrap; }
+.side-nav { display:flex; flex-direction:column; padding:0 8px; }
+.side-nav a, .side-nav button { display:flex; align-items:center; gap:14px; min-height:40px; padding:0 12px; border:0; border-radius:999px;
+                                background:none; color:var(--text); font-size:14px; text-align:left; text-decoration:none; white-space:nowrap; }
+.side-nav svg { flex:none; width:18px; height:18px; }
+.side-nav a:hover, .side-nav button:hover, body.empty .side-nav .new-chat { background:var(--raised); }
+.side-nav kbd { margin-left:auto; font:12px Inter, system-ui, sans-serif; color:var(--muted); }
+.side-title { margin:20px 20px 6px; font-size:13px; font-weight:500; color:var(--muted); }
+#chatSearch { margin:14px 12px 0; min-height:40px; padding:0 14px; border:1px solid var(--line); border-radius:999px; background:transparent; font-size:14px; }
+.history-list { flex:1; overflow-y:auto; padding:0 8px 12px; }
+.history-list p { margin:6px 12px; font-size:13px; color:var(--muted); }
+.history-item { display:flex; align-items:center; border-radius:999px; }
 .history-item:hover, .history-item.current { background:var(--raised); }
-.history-item .open { flex:1; min-width:0; min-height:44px; padding:0 4px 0 12px; border:0; background:none; font-size:14px; text-align:left;
+.history-item .open { flex:1; min-width:0; min-height:36px; padding:0 4px 0 12px; border:0; background:none; font-size:14px; text-align:left;
                       overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.history-item.current .open { font-weight:500; }
+@media (hover:hover) { .history-item:not(:hover, :focus-within) .icon-btn { opacity:0; } }
 .chat-files { font-size:13px; color:var(--muted); }
 
 /* Nhật ký tool */
@@ -121,10 +131,11 @@ body.history-open #historyBtn { display:none; }
 .audit-entry code { color:var(--accent); }
 .status-ok { color:var(--accent); } .status-fail { color:var(--bad); }
 
-@media (max-width:1000px) { body.history-open { padding-left:0; } .history-panel { box-shadow:var(--shadow); } }
+@media (min-width:1001px) { body.history-open { padding-left:304px; } body.history-open header { display:none; } }
+@media (max-width:1000px) { .history-panel { box-shadow:var(--shadow); } }
 @media (max-width:700px) {
   .chat { padding:24px 12px 12px; } .composer { padding:8px 12px 12px; }
   .composer-row { flex-wrap:wrap; } .composer textarea { order:-1; flex-basis:100%; } .model-picker { margin-left:auto; }
   .welcome h1 { font-size:28px; }
-  .btn .label { display:none; } .msg-user { max-width:90%; } .model-menu { min-width:min(330px, calc(100vw - 32px)); }
+  .msg-user { max-width:90%; } .model-menu { min-width:min(330px, calc(100vw - 32px)); }
 }
