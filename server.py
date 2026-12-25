@@ -331,4 +331,5 @@ def serve_ui():
 if __name__ == "__main__":
     # Chỉ localhost: cloudflared trên máy này chuyển request vào. Mở 0.0.0.0 thì ai trong mạng cũng gửi được
     # CF-Connecting-IP giả để lách rate limit theo IP.
-    uvicorn.run(app, host="127.0.0.1", port=9004)
+    # access_log=False: mỗi lần mở trang in cả chục dòng GET, che mất lỗi thật. Request vẫn xem được ở trace trên Grafana.
+    uvicorn.run(app, host="127.0.0.1", port=9004, access_log=False)
