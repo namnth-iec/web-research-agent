@@ -11,6 +11,8 @@ UNTRUSTED_RULE = (
 
 
 def untrusted(source: str, text: str) -> str:
+    # Gỡ thẻ có sẵn trong dữ liệu: file/web tự viết thẻ đóng thì phần sau sẽ trông như lời người dùng.
+    text = re.sub(r"<\s*/?\s*untrusted_content[^>]*>?", "", text, flags=re.IGNORECASE)
     return f'<untrusted_content source="{source}">\n{text}\n</untrusted_content>'
 
 

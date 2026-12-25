@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, text TEXT, created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
+CREATE TABLE IF NOT EXISTS chat_files (
+    session_id TEXT, name TEXT, text TEXT, created_at TEXT, PRIMARY KEY (session_id, name)
+);
 CREATE TABLE IF NOT EXISTS llm_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL);
 """
 
@@ -160,11 +163,27 @@ def save_chat(session_id: str, question: str, answer: str, retention_days: int):
         c.executemany("INSERT INTO chat_messages (session_id, role, text, created_at) VALUES (?, ?, ?, ?)",
                       [(session_id, "user", question, now), (session_id, "assistant", answer, now)])
         c.execute("DELETE FROM chat_messages WHERE created_at < ?", (cutoff,))
+        c.execute("DELETE FROM chat_files WHERE created_at < ?", (cutoff,))
 
 
 def clear_chat(session_id: str):
     with closing(_conn()) as c, c:
         c.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+        c.execute("DELETE FROM chat_files WHERE session_id = ?", (session_id,))
+
+
+def chat_files(session_id: str) -> dict[str, str]:
+    """{tên file: nội dung chữ} người dùng đã tải lên trong cuộc trò chuyện này."""
+    with closing(_conn()) as c:
+        return {r["name"]: r["text"] for r in
+                c.execute("SELECT name, text FROM chat_files WHERE session_id = ? ORDER BY rowid", (session_id,))}
+
+
+def save_chat_file(session_id: str, name: str, text: str):
+    """Tải lại file cùng tên thì thay bản cũ."""
+    with closing(_conn()) as c, c:
+        c.execute("INSERT OR REPLACE INTO chat_files (session_id, name, text, created_at) VALUES (?, ?, ?, ?)",
+                  (session_id, name, text, _now()))
 
 
 def add_spend(usd: float):

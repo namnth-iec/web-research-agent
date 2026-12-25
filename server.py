@@ -9,10 +9,12 @@ import threading
 import traceback
 import uuid
 from contextlib import asynccontextmanager
+from urllib.parse import unquote
 
 import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,11 +30,15 @@ from orchestrator import load_sample_emails, run_pipeline
 from registry import AGENTS
 from registry import registry as registry_module
 from registry.registry import RateLimiter
+from security.guard import INSTRUCTION_RULES, check_text
 from services import app_db
+from services.file_reader import MAX_CHARS, read_upload
 from telemetry import agent_info, agent_requests, security_events
 
 # Chặn trước khi tốn tiền: mỗi câu chat / mỗi lần chạy pipeline đều gọi LLM.
 chat_limiter = RateLimiter(max_calls=CHAT_RATE_PER_MIN, window_seconds=60)
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_CHAT_FILES = 3  # nội dung mọi file được gửi kèm mỗi câu hỏi
 run_limiter = RateLimiter(max_calls=RUN_RATE_PER_MIN, window_seconds=60)
 
 
@@ -124,7 +130,7 @@ def chat(req: ChatRequest, request: Request):
         # Lịch sử là text thuần nên đổi model giữa hội thoại vẫn nối tiếp được.
         agent = build_chat_agent(req.model)
         agent.conversation_history = app_db.recent_chat(req.session_id, CHAT_HISTORY_MESSAGES)
-        response, verdict = guarded_chat(agent, req.message)
+        response, verdict = guarded_chat(agent, req.message, app_db.chat_files(req.session_id))
         if verdict.blocked:  # câu bị chặn không lưu: không lọt vào context của lượt sau
             return ChatResponse(response=response, blocked=True)
         app_db.save_chat(req.session_id, req.message, response, CHAT_RETENTION_DAYS)
@@ -141,6 +147,34 @@ def chat(req: ChatRequest, request: Request):
             status_code=500,
             content={"response": f"Lỗi hệ thống ({type(e).__name__}), vui lòng thử lại.", "tools_used": []},
         )
+
+
+@app.post("/api/upload")
+async def upload(request: Request, x_session_id: str = Header(min_length=1, max_length=100),
+                 x_filename: str = Header(min_length=1, max_length=2500)):
+    """Body là nội dung file. Lưu phần chữ theo session; các câu hỏi sau trong session đều thấy file.
+    session và tên file (percent-encoded) nằm ở header: để trong URL thì lọt vào access log và span OTel."""
+    session_id, filename = x_session_id, unquote(x_filename)
+    check_rate(chat_limiter, f"upload:{client_ip(request)}", "upload")
+    data = bytearray()
+    async for chunk in request.stream():  # đếm khi nhận: Content-Length có thể thiếu hoặc sai
+        data += chunk
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "File lớn hơn 10 MB")
+
+    def store():
+        files = app_db.chat_files(session_id)
+        if filename not in files and len(files) >= MAX_CHAT_FILES:
+            raise HTTPException(400, f"Mỗi cuộc trò chuyện tối đa {MAX_CHAT_FILES} file")
+        try:
+            text = read_upload(filename, bytes(data))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        app_db.save_chat_file(session_id, filename, text)
+        return {"name": filename, "truncated": len(text) > MAX_CHARS,
+                "flagged": bool(INSTRUCTION_RULES & set(check_text(text, "attachment").rules))}
+
+    return await run_in_threadpool(store)
 
 
 @app.post("/api/clear")

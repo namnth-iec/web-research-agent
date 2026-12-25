@@ -49,9 +49,90 @@ $('modelMenu').addEventListener('click', (e) => {
     $('input').focus();
 });
 // Bấm ra ngoài hoặc Esc thì đóng menu
-document.addEventListener('click', (e) => { if (!e.target.closest('.model-picker')) toggleModelMenu(false); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleModelMenu(false); });
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.model-picker')) toggleModelMenu(false);
+    if (!e.target.closest('.add-picker')) toggleAddMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    toggleModelMenu(false);
+    if (!$('addMenu').hidden) { toggleAddMenu(false); $('addBtn').focus(); }
+});
 loadModels();
+
+// Tệp đã chọn nhưng chưa gửi; chỉ tải lên server khi bấm gửi, nên bỏ tệp là xong, không cần xóa ở server
+let pendingFiles = [];
+const MAX_FILE_MB = 10;
+
+function toggleAddMenu(open) {
+    const menu = $('addMenu');
+    const show = open ?? menu.hidden;
+    menu.hidden = !show;
+    $('addBtn').setAttribute('aria-expanded', String(show));
+    if (show) menu.querySelector('button').focus();
+}
+
+function showFileError(text) {
+    $('fileError').textContent = text;
+    $('fileError').hidden = !text;
+}
+
+function renderFiles() {
+    $('files').hidden = !pendingFiles.length;
+    $('files').innerHTML = pendingFiles.map((f, i) => `
+        <div class="file-chip"><span title="${esc(f.name)}">${esc(f.name)}</span>
+            <button type="button" class="icon-btn" data-i="${i}" aria-label="Bỏ tệp ${esc(f.name)}">✕</button></div>`).join('');
+}
+
+function addFiles(list) {
+    const types = $('fileInput').accept.split(',');
+    const errors = [];
+    for (const f of list) {
+        if (!types.some(t => f.name.toLowerCase().endsWith(t))) errors.push(`${f.name}: chưa hỗ trợ loại tệp này`);
+        else if (f.size > MAX_FILE_MB * 1024 * 1024) errors.push(`${f.name}: lớn hơn ${MAX_FILE_MB} MB`);
+        else pendingFiles = [...pendingFiles.filter(p => p.name !== f.name), f];
+    }
+    showFileError(errors.join(' · '));
+    renderFiles();
+    $('input').focus();
+}
+
+$('fileInput').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
+$('files').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || $('sendBtn').disabled) return;
+    pendingFiles.splice(b.dataset.i, 1);
+    showFileError('');
+    renderFiles();
+});
+// Chặn cả trang: thả trượt ra ngoài ô nhập thì trình duyệt sẽ mở tệp và mất cuộc trò chuyện
+document.addEventListener('dragover', (e) => { e.preventDefault(); document.querySelector('.composer-box').classList.add('dragging'); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.querySelector('.composer-box').classList.remove('dragging'); });
+document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    document.querySelector('.composer-box').classList.remove('dragging');
+    if (e.dataTransfer.files.length && !$('sendBtn').disabled) addFiles([...e.dataTransfer.files]);
+});
+
+// Tải lần lượt; tệp xong thì rời pendingFiles, nên lỗi giữa chừng rồi gửi lại không tải trùng. Trả các lưu ý cho người dùng.
+async function uploadFiles() {
+    const notes = [];
+    while (pendingFiles.length) {
+        const f = pendingFiles[0];
+        const res = await fetch(API + '/api/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', 'X-Session-Id': SESSION_ID, 'X-Filename': encodeURIComponent(f.name) },
+            body: f
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(`${f.name}: ${typeof data.detail === 'string' ? data.detail : 'không tải lên được'}`);
+        if (data.truncated) notes.push(`${f.name} dài, agent chỉ đọc phần đầu`);
+        if (data.flagged) notes.push(`${f.name} có câu giống lệnh dành cho AI, hãy kiểm tra kỹ câu trả lời`);
+        pendingFiles.shift();
+        renderFiles();
+    }
+    return notes;
+}
 
 // Gợi ý ở màn hình trống: điền sẵn câu hỏi để người dùng viết nốt
 document.querySelector('.suggest').addEventListener('click', (e) => {
@@ -80,11 +161,12 @@ function renderMarkdown(text) {
     return box;
 }
 
-function addUserMessage(text) {
+function addUserMessage(text, files = []) {
     document.body.classList.remove('empty');
     const div = document.createElement('div');
     div.className = 'msg-user';
     div.textContent = text;
+    div.prepend(...files.map(name => Object.assign(document.createElement('span'), { className: 'file-name', textContent: '📎 ' + name })));
     $('thread').appendChild(div);
     scrollDown();
 }
@@ -121,13 +203,22 @@ function addBotMessage(text, { tools = [], model = '', seconds = null, error = f
 async function sendMessage() {
     const input = $('input');
     const btn = $('sendBtn');
-    const message = input.value.trim();
+    const names = pendingFiles.map(f => f.name);
+    const message = input.value.trim() || (names.length ? 'Tóm tắt tệp vừa tải lên.' : '');
     if (!message || btn.disabled) return;
 
-    addUserMessage(message);
+    btn.disabled = true;
+    showFileError(names.length ? 'Đang đọc tệp…' : '');
+    try {
+        showFileError((await uploadFiles()).join(' · '));
+    } catch (err) {  // giữ nguyên câu hỏi và tệp để sửa rồi gửi lại
+        showFileError(err.message);
+        btn.disabled = false;
+        return;
+    }
+    addUserMessage(message, names);
     input.value = '';
     input.style.height = 'auto';
-    btn.disabled = true;
     const thinking = document.createElement('div');
     thinking.className = 'thinking';
     thinking.textContent = 'Đang tìm hiểu…';
@@ -163,6 +254,9 @@ async function clearChat() {
         });
     } catch(e) {}
     $('thread').innerHTML = '';
+    pendingFiles = [];
+    renderFiles();
+    showFileError('');
     document.body.classList.add('empty');
     $('input').focus();
 }
