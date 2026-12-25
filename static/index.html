@@ -73,7 +73,7 @@
         </div>
         <input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md">
       </div>
-      <textarea id="input" rows="1" maxlength="4000" placeholder="Hỏi Web Research Agent" aria-label="Tin nhắn cho agent"
+      <textarea id="input" rows="1" maxlength="4000" aria-label="Tin nhắn cho agent"
         onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();sendMessage()}"
         oninput="autoResize(this)"></textarea>
       <div class="model-picker" id="modelPicker" hidden>
