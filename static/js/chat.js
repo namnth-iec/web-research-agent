@@ -8,6 +8,7 @@ const NEED_TOKEN = 'Cần approval token: mở trang Briefings, bấm nút cài 
 
 const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>';
 const ICON_THUMB = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/></svg>';
+const ICON_MORE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 const ICON_DONE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 
 // Menu chọn model kiểu Gemini. "Tự động" (id rỗng) = để server dùng model mặc định của chat;
@@ -341,7 +342,7 @@ function newChat() {
     $('input').focus();
 }
 
-// Danh sách chỉ nằm trong trình duyệt này: [{ id, title }], mới nhất trước. Nội dung lấy từ server theo id.
+// Danh sách chỉ nằm trong trình duyệt này: [{ id, title, pinned }], mới nhất trước. Nội dung lấy từ server theo id.
 function loadChats() {
     try { return JSON.parse(localStorage.getItem('chats')) || []; } catch (e) { return []; }
 }
@@ -362,11 +363,16 @@ function renderHistory() {
     // Bỏ dấu khi tìm: gõ "hop" vẫn ra "họp"
     const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
     const query = plain($('chatSearch').value.trim());
-    $('historyList').innerHTML = loadChats().filter(c => plain(c.title).includes(query)).map(c => `
+    const found = loadChats().filter(c => plain(c.title).includes(query));
+    const items = (chats) => chats.map(c => `
         <div class="history-item${c.id === SESSION_ID ? ' current' : ''}">
             <button type="button" class="open" data-open="${esc(c.id)}" title="${esc(c.title)}"${c.id === SESSION_ID ? ' aria-current="true"' : ''}>${esc(c.title)}</button>
-            <button type="button" class="icon-btn" data-delete="${esc(c.id)}" aria-label="Xóa ${esc(c.title)}" title="Xóa">✕</button>
-        </div>`).join('') || `<p>${query ? 'Không tìm thấy.' : 'Chưa có cuộc trò chuyện nào.'}</p>`;
+            <button type="button" class="icon-btn" data-menu="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Tùy chọn cho ${esc(c.title)}" title="Tùy chọn">${ICON_MORE}</button>
+        </div>`).join('');
+    const pinned = items(found.filter(c => c.pinned)), others = items(found.filter(c => !c.pinned));
+    $('historyList').innerHTML = (pinned && '<h2 class="side-title">Đã ghim</h2>' + pinned)
+        + (others && '<h2 class="side-title">Tất cả</h2>' + others)
+        || `<p>${query ? 'Không tìm thấy.' : 'Chưa có cuộc trò chuyện nào.'}</p>`;
     $('historyBtn').setAttribute('aria-expanded', String(document.body.classList.contains('history-open')));
 }
 
@@ -414,7 +420,8 @@ async function openChat(id) {
 }
 
 async function deleteChat(id) {
-    if (!confirm('Xóa hẳn cuộc trò chuyện này và các tệp đã tải lên trong đó?')) return;
+    const { title } = loadChats().find(c => c.id === id);
+    if (await ask({ title: 'Xóa cuộc trò chuyện?', text: `“${title}” và các tệp đã tải lên trong đó sẽ bị xóa hẳn.`, ok: 'Xóa', danger: true }) === null) return;
     try {
         const res = await fetch(API + '/api/clear', {
             method: 'POST',
@@ -431,10 +438,68 @@ async function deleteChat(id) {
     if (id === SESSION_ID) newChat();
 }
 
+function updateChat(id, change) {
+    saveChats(loadChats().map(c => c.id === id ? { ...c, ...change } : c));
+    $('historyList').querySelector(`[data-menu="${id}"]`)?.focus();  // danh sách vừa vẽ lại nên nút cũ đã mất
+}
+
+async function renameChat(id) {
+    const answer = ask({ title: 'Đổi tên cuộc trò chuyện', input: loadChats().find(c => c.id === id).title, ok: 'Lưu' });
+    $('askInput').select();
+    const title = await answer;
+    if (title) updateChat(id, { title });
+}
+
+// Một menu dùng chung cho mọi dòng; popover tự lo bấm ra ngoài, Esc và nằm trên mọi thứ
+const chatMenu = $('chatMenu');
+let menuChat = null, wasOpenFor = null;
+const CHAT_ACTIONS = {
+    pin: (id) => updateChat(id, { pinned: !loadChats().find(c => c.id === id).pinned }),
+    rename: renameChat,
+    delete: deleteChat,
+};
+
+function openChatMenu(btn) {
+    menuChat = btn.dataset.menu;
+    $('pinLabel').textContent = loadChats().find(c => c.id === menuChat).pinned ? 'Bỏ ghim' : 'Ghim';
+    chatMenu.showPopover();
+    btn.setAttribute('aria-expanded', 'true');
+    const at = btn.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = chatMenu;
+    chatMenu.style.left = Math.min(at.left, innerWidth - w - 8) + 'px';
+    chatMenu.style.top = (at.bottom + 4 + h > innerHeight ? at.top - h - 4 : at.bottom + 4) + 'px';
+    chatMenu.querySelector('button').focus();
+}
+
+function runChatAction(act) {
+    chatMenu.hidePopover();
+    CHAT_ACTIONS[act](menuChat);
+}
+
+chatMenu.addEventListener('toggle', (e) => {
+    if (e.newState === 'closed') $('historyList').querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+});
+chatMenu.addEventListener('click', (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (act) runChatAction(act);
+});
+chatMenu.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const act = { KeyP: 'pin', KeyR: 'rename', Backspace: 'delete', Delete: 'delete' }[e.code];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.code];
+    if (!act && !step) return;
+    e.preventDefault();
+    if (act) return runChatAction(act);
+    const buttons = [...chatMenu.querySelectorAll('button')];
+    buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus();
+});
+// Bấm lại đúng nút ⋯ đang mở: popover đã tự đóng trước khi click tới, không mở lại
+$('historyList').addEventListener('pointerdown', () => { wasOpenFor = chatMenu.matches(':popover-open') ? menuChat : null; });
+$('historyList').addEventListener('scroll', () => chatMenu.hidePopover());
 $('historyList').addEventListener('click', (e) => {
-    const { open, delete: del } = e.target.closest('button')?.dataset || {};
-    if (open) openChat(open);
-    if (del) deleteChat(del);
+    const btn = e.target.closest('button');
+    if (btn?.dataset.open) openChat(btn.dataset.open);
+    if (btn?.dataset.menu && btn.dataset.menu !== wasOpenFor) openChatMenu(btn);
+    wasOpenFor = null;
 });
 // Màn rộng: mở sẵn, trừ khi người dùng đã đóng ('')
 let sideOpen = innerWidth > 1000;
